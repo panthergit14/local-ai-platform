@@ -16,6 +16,7 @@ from local_ai.application.character_identity_service import CharacterIdentitySer
 from local_ai.application.character_writer_service import CharacterWriterService
 from local_ai.application.collect_service import CollectService, DedupService
 from local_ai.application.generation_preset_service import GenerationPresetService
+from local_ai.application.generation_queue_service import GenerationQueueService
 from local_ai.application.image_service import ImageService
 from local_ai.application.manual_review_service import ManualReviewService
 from local_ai.application.preference_service import PreferenceService
@@ -33,6 +34,7 @@ from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.character_store import CharacterProfileStore
 from local_ai.infrastructure.feedback_store import FeedbackStore
 from local_ai.infrastructure.generation_preset_store import GenerationPresetStore
+from local_ai.infrastructure.generation_queue_store import GenerationQueueStore
 from local_ai.infrastructure.image_utils import IMAGE_SUFFIXES
 from local_ai.infrastructure.metadata_store import MetadataStore
 from local_ai.infrastructure.run_registry import TrainingRunRegistry
@@ -56,6 +58,9 @@ class GuiBackend:
         )
         self.generation_presets = GenerationPresetStore(
             Path(paths["generation_presets"])
+        )
+        self.generation_queue = GenerationQueueStore(
+            Path(paths["generation_queue"])
         )
 
         self._clip: OpenCLIPSemanticFilter | None = None
@@ -218,11 +223,54 @@ class GuiBackend:
             template_id=template_id or None,
         )
 
-    def generation_preset_choices(self) -> list[tuple[str, str]]:
-        return [
-            (preset["name"], preset["preset_id"])
-            for preset in self.generation_presets.list()
-        ]
+    def generation_preset_choices(
+        self,
+        category: str = "",
+        purpose: str = "",
+        tags_text: str = "",
+    ) -> list[tuple[str, str]]:
+        required_tags = {
+            tag.strip().lower()
+            for tag in tags_text.replace("\n", ",").split(",")
+            if tag.strip()
+        }
+        choices = []
+        for preset in self.generation_presets.list():
+            if category and preset.get("category", "") != category:
+                continue
+            if purpose and preset.get("purpose", "") != purpose:
+                continue
+            preset_tags = {
+                str(tag).lower()
+                for tag in preset.get("tags", [])
+            }
+            if required_tags and not required_tags.issubset(preset_tags):
+                continue
+            label_parts = [preset["name"]]
+            if preset.get("category"):
+                label_parts.append(f"[{preset['category']}]")
+            if preset.get("purpose"):
+                label_parts.append(f"({preset['purpose']})")
+            choices.append((" ".join(label_parts), preset["preset_id"]))
+        return choices
+
+    def generation_preset_filter_values(self) -> tuple[list[str], list[str], list[str]]:
+        presets = self.generation_presets.list()
+        categories = sorted(
+            {str(p.get("category", "")) for p in presets if p.get("category")}
+        )
+        purposes = sorted(
+            {str(p.get("purpose", "")) for p in presets if p.get("purpose")}
+        )
+        tags = sorted(
+            {
+                str(tag)
+                for preset in presets
+                for tag in preset.get("tags", [])
+                if str(tag).strip()
+            }
+        )
+        return categories, purposes, tags
 
     def get_generation_preset(self, preset_id: str | None) -> dict | None:
         if not preset_id:
@@ -234,6 +282,9 @@ class GuiBackend:
         *,
         preset_id: str | None,
         name: str,
+        category: str,
+        purpose: str,
+        tags_text: str,
         character_id: str | None,
         workflow_template_id: str | None,
         checkpoint_name: str,
@@ -258,9 +309,17 @@ class GuiBackend:
             for item in required_tags_text.replace("\n", ",").split(",")
             if item.strip()
         ]
+        preset_tags = [
+            item.strip()
+            for item in tags_text.replace("\n", ",").split(",")
+            if item.strip()
+        ]
         return GenerationPresetService(self.generation_presets).save(
             preset_id=preset_id or None,
             name=name,
+            category=category,
+            purpose=purpose,
+            tags=preset_tags,
             character_id=character_id,
             workflow_template_id=workflow_template_id,
             checkpoint_name=checkpoint_name,
@@ -280,6 +339,97 @@ class GuiBackend:
             preference_weight=float(preference_weight),
             identity_weight=float(identity_weight),
         )
+
+    def generation_queue_rows(self) -> list[list[str]]:
+        return [
+            [
+                str(item["position"]),
+                str(item["preset_name_snapshot"]),
+                str(item["status"]),
+                str(item.get("batch_id") or ""),
+                str(item.get("error") or ""),
+            ]
+            for item in self.generation_queue.list()
+        ]
+
+    def enqueue_generation_presets(self, preset_ids: list[str]) -> str:
+        service = GenerationQueueService(
+            self.generation_queue,
+            self.generation_presets,
+        )
+        batch_id, item_ids = service.enqueue(preset_ids)
+        return f"batch={batch_id}, queued={len(item_ids)}"
+
+    def clear_completed_generation_queue(self) -> str:
+        deleted = self.generation_queue.clear_completed()
+        return f"cleared={deleted}"
+
+    def run_generation_queue(
+        self,
+        output_folder: str,
+        stop_on_error: bool = False,
+    ) -> str:
+        service = GenerationQueueService(
+            self.generation_queue,
+            self.generation_presets,
+        )
+
+        def execute(preset: dict) -> str:
+            template_id = preset.get("workflow_template_id")
+            if not template_id:
+                raise ValueError(
+                    f"Preset has no workflow_template_id: {preset.get('name')}"
+                )
+            summary, _ = self.best_of_n_template(
+                template_id=str(template_id),
+                output_folder=output_folder,
+                positive_prompt=str(
+                    preset.get("additional_positive_prompt", "")
+                ),
+                negative_prompt=str(
+                    preset.get("additional_negative_prompt", "")
+                ),
+                character_id=preset.get("character_id"),
+                count=int(preset.get("candidate_count", 16)),
+                top_k=int(preset.get("top_k", 4)),
+                required_tags_text=", ".join(
+                    preset.get("required_tags", [])
+                ),
+                seed_strategy=str(
+                    preset.get("seed_strategy", "random")
+                ),
+                seed=preset.get("seed"),
+                checkpoint_name=str(
+                    preset.get("checkpoint_name", "")
+                ),
+                sampler_name=str(preset.get("sampler_name", "")),
+                scheduler=str(preset.get("scheduler", "")),
+                width=int(preset.get("width", 1024)),
+                height=int(preset.get("height", 1024)),
+                semantic_weight=float(
+                    preset.get("semantic_weight", 0.50)
+                ),
+                tag_weight=float(preset.get("tag_weight", 0.15)),
+                preference_weight=float(
+                    preset.get("preference_weight", 0.15)
+                ),
+                identity_weight=float(
+                    preset.get("identity_weight", 0.20)
+                ),
+            )
+            return summary
+
+        results = service.run(
+            execute,
+            stop_on_error=stop_on_error,
+        )
+        succeeded = sum(
+            1 for result in results if result["status"] == "succeeded"
+        )
+        failed = sum(
+            1 for result in results if result["status"] == "failed"
+        )
+        return f"processed={len(results)}, succeeded={succeeded}, failed={failed}"
 
     def character_choices(self) -> list[tuple[str, str]]:
         return [
