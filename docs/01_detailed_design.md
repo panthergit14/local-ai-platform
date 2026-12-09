@@ -1845,3 +1845,225 @@ ComfyUIが停止中:
 - runtime workflowへoverrideを注入できる
 - 候補外既存値を破壊しない
 - CIが成功する
+
+
+---
+
+# Phase 9 詳細設計: Generation Presets
+
+## 82. 目的
+
+日常生成でCharacter / Workflow / Checkpoint / LoRA / 解像度 / Best-of-N / 評価条件を毎回選ばず、
+用途単位のPresetを選ぶだけで生成条件を復元できるようにする。
+
+例:
+
+- ヴェーラ通常立ち絵
+- ヴェーラ戦闘顔グラ
+- セイラ歩行スプライト
+- 汎用NPC立ち絵
+
+特定キャラクター名はコードへ埋め込まない。
+
+## 83. GenerationPreset
+
+保存先:
+
+```text
+data/generation_presets/<preset_id>.json
+```
+
+fields:
+
+```text
+preset_id
+name
+character_id
+workflow_template_id
+checkpoint_name
+sampler_name
+scheduler
+width
+height
+additional_positive_prompt
+additional_negative_prompt
+seed_strategy
+seed
+candidate_count
+top_k
+required_tags[]
+semantic_weight
+tag_weight
+preference_weight
+identity_weight
+created_at
+updated_at
+```
+
+Character未指定Presetも許可する。
+
+## 84. Resolution Binding
+
+WorkflowTemplateへ以下を追加する。
+
+- width
+- height
+
+標準自動検出:
+
+```text
+class_type contains "Latent"
+AND inputs.width exists
+AND inputs.height exists
+```
+
+最初に見つかった該当nodeをwidth/height binding候補とする。
+
+ComfyUI API WorkflowではEmptyLatentImage等のwidth/heightはliteral inputとして保存されるため、
+runtime injectionで安全に差し替えられる。
+
+## 85. Preset Load
+
+Image GenerationでPresetを選択したら以下を一括反映する。
+
+- Character
+- Workflow Template
+- Checkpoint
+- Sampler
+- Scheduler
+- Width
+- Height
+- Positive prompt
+- Negative prompt
+- Seed strategy
+- Seed
+- Candidate count
+- Top-k
+- Required tags
+- Composite ranking weights
+
+Preset選択後も個別項目は編集可能。
+編集はPreset自体を自動上書きしない。
+
+## 86. Preset Save
+
+GUIの現在値から:
+
+- Save as new
+- Update selected
+
+を可能にする。
+
+Preset名は必須。
+
+保存時にCharacter/Templateが現在存在しなくてもIDは保持するが、
+Load時にmissing warningを表示する。
+
+## 87. Ranking Weight Override
+
+Presetごとに複合評価weightを保持する。
+
+```text
+semantic_weight
+tag_weight
+preference_weight
+identity_weight
+```
+
+Best-of-N実行時:
+
+1. Preset/GUIのweightを使用
+2. 無効軸を0にする
+3. CompositeRankingService内で再正規化
+
+これにより用途ごとに評価基準を変えられる。
+
+例:
+
+顔グラ:
+```text
+identity high
+semantic medium
+tags medium
+preference low
+```
+
+衣装資料:
+```text
+semantic high
+tags high
+identity low
+```
+
+## 88. GUI
+
+Image Generation上部:
+
+```text
+Generation Preset ▼
+[Load] [Save New] [Update]
+Preset Name
+```
+
+Preset load後は既存生成UIへ値を展開する。
+
+Resolution:
+
+```text
+Width
+Height
+```
+
+Evaluation:
+
+```text
+Semantic Weight
+Tag Weight
+Preference Weight
+Identity Weight
+```
+
+## 89. PresetとCharacter LoRA
+
+LoRA filename/strengthはCharacter Profile側を正本とする。
+
+PresetはCharacter IDを保持し、実行時に最新Character ProfileのLoRA設定を読む。
+
+理由:
+- LoRA差し替え時に全Preset更新が不要
+- Character identityとLoRA設定を一箇所で管理できる
+
+## 90. Runtime
+
+```text
+Preset
+ + Character Profile
+ + Workflow Template
+ + GUI overrides
+    ↓
+render_many()
+    ↓
+checkpoint / sampler / scheduler
+width / height
+prompt / negative
+seed
+LoRA
+    ↓
+ComfyUI
+    ↓
+Best-of-N ranking using preset weights
+```
+
+## 91. Phase 9 Acceptance Criteria
+
+- GenerationPresetを作成/更新/一覧取得できる
+- PresetでCharacter/Template/モデル条件を復元できる
+- width/height bindingを自動検出できる
+- width/heightをruntime Workflowへ注入できる
+- Presetでcandidate count/top-kを復元できる
+- required tagsを復元できる
+- 4評価weightをPresetごとに保存できる
+- Best-of-NがPreset由来weightを利用できる
+- Character LoRAは最新Profile値を利用する
+- 既存Preset以外の手動生成も維持される
+- CIが成功する
