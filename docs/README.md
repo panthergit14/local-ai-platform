@@ -2,33 +2,44 @@
 
 このフォルダを設計・変更確認の入口とする。
 
-## Core design
+## Core
 
 1. [00. 全体設計](00_overall_design.md)
    - システム境界
-   - 技術選定
-   - 拡張方針
+   - 現行サブシステム
    - 非機能要件
+   - 実装段階
 
-2. [01. 詳細設計](01_detailed_design.md)
-   - Phase 1のモジュール構成
-   - Domain / Port / Adapter
-   - データフロー
-   - CLI
-   - Error policy
-   - Test strategy
+2. [01. 詳細設計 Index](01_detailed_design.md)
+   - 責務別詳細設計への索引
 
-3. [ADR](adr/README.md)
-   - 大きな設計判断の履歴
+## Detailed design
+
+- [01 Architecture](design/01_architecture.md)
+- [02 Collection / RAG](design/02_collection_rag.md)
+- [03 Dataset / Review / Training](design/03_dataset_training.md)
+- [04 Character / Evaluation / Feedback](design/04_character_evaluation.md)
+- [05 ComfyUI Workflow Templates](design/05_comfyui_workflows.md)
+- [06 GUI / Generation Presets](design/06_gui_presets.md)
+- [07 Generation Queue](design/07_generation_queue.md)
+- [08 Config / CLI / Testing](design/08_config_cli_testing.md)
+
+## ADR
+
+[ADR Index](adr/README.md)
+
+ADRは「なぜその方式を選んだか」を記録する。
+詳細設計は「現在どう動くか」を記録する。
 
 ## Editing rule
 
-実装を変更するときは、影響範囲に応じて以下を同じPRで更新する。
+実装変更と同じ変更単位で設計も更新する。
 
-- CLIや使い方 -> README.md
-- 設定 -> config.example.yaml + 詳細設計
-- 責務や境界 -> 全体設計 + 詳細設計
-- 大きな技術判断 -> ADR
-- 新しい外部サービス -> Adapter + Port + docs
+- システム境界 -> 00_overall_design.md
+- 機能仕様 -> 対応する design/*.md
+- CLI/GUI利用方法 -> root README.md
+- config -> config.example.yaml + 対応design
+- 大きな技術判断 -> adr/
+- 新しい独立責務 -> designへ新規MD + Index更新
 
-設計文書とコードが乖離した状態を長期間残さない。
+巨大な単一詳細設計へ追記し続けない。
