@@ -10,6 +10,9 @@ def test_generation_preset_round_trip(tmp_path: Path) -> None:
     )
     preset = service.save(
         name="Hero portrait",
+        category="portrait",
+        purpose="normal",
+        tags=["hero", "portrait", "hero"],
         character_id="hero",
         workflow_template_id="portrait",
         checkpoint_name="base.safetensors",
@@ -26,6 +29,9 @@ def test_generation_preset_round_trip(tmp_path: Path) -> None:
     loaded = service.store.get(preset["preset_id"])
 
     assert loaded is not None
+    assert loaded["category"] == "portrait"
+    assert loaded["purpose"] == "normal"
+    assert loaded["tags"] == ["hero", "portrait"]
     assert loaded["character_id"] == "hero"
     assert loaded["width"] == 832
     assert loaded["height"] == 1216
