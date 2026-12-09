@@ -24,6 +24,10 @@ def _workflow(path: Path) -> None:
             "class_type": "CLIPTextEncode",
             "inputs": {"text": "old negative"},
         },
+        "4": {
+            "class_type": "CheckpointLoaderSimple",
+            "inputs": {"ckpt_name": "base.safetensors"},
+        },
         "8": {
             "class_type": "LoraLoader",
             "inputs": {
@@ -48,6 +52,9 @@ def test_workflow_template_detects_and_renders(tmp_path: Path) -> None:
     assert inspected["bindings"]["negative_prompt"]["node_id"] == "7"
     assert inspected["bindings"]["seed"]["node_id"] == "3"
     assert inspected["bindings"]["lora_name"]["node_id"] == "8"
+    assert inspected["bindings"]["checkpoint_name"]["node_id"] == "4"
+    assert inspected["bindings"]["sampler_name"]["node_id"] == "3"
+    assert inspected["bindings"]["scheduler"]["node_id"] == "3"
 
     template = service.save(
         name="test",
@@ -62,9 +69,15 @@ def test_workflow_template_detects_and_renders(tmp_path: Path) -> None:
         lora_name="hero.safetensors",
         lora_strength_model=0.8,
         lora_strength_clip=0.7,
+        checkpoint_name="new-base.safetensors",
+        sampler_name="dpmpp_2m",
+        scheduler="karras",
     )
 
     assert rendered["6"]["inputs"]["text"] == "new positive"
     assert rendered["7"]["inputs"]["text"] == "new negative"
     assert rendered["3"]["inputs"]["seed"] == 42
     assert rendered["8"]["inputs"]["lora_name"] == "hero.safetensors"
+    assert rendered["4"]["inputs"]["ckpt_name"] == "new-base.safetensors"
+    assert rendered["3"]["inputs"]["sampler_name"] == "dpmpp_2m"
+    assert rendered["3"]["inputs"]["scheduler"] == "karras"
