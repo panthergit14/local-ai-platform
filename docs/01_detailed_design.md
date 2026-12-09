@@ -373,3 +373,179 @@ Mock HTTP serverを使い:
 - `train` がsd-scripts学習を起動できる
 - 大容量ファイル/秘密情報をGit管理しない
 - 設計文書とコード構成が一致する
+
+
+---
+
+# Phase 2 詳細設計: 自動選別・タグ・キャプション・Review
+
+## 17. Phase 2 スコープ
+
+この段階では以下を追加する。
+
+- OpenCLIPによる画像とテキストの意味類似度評価
+- WD Taggerによるアニメ系タグ生成
+- Transformers image-to-textモデルによる自然文キャプション
+- `raw -> review` 昇格コマンド
+- caption/tag sidecar `.txt` の生成
+- optional ML依存関係の分離
+
+RAGは次の実装単位に分離する。画像データパイプラインと文章知識基盤を同一変更に混ぜない。
+
+## 18. 新規Ports
+
+### SemanticFilterPort
+
+```python
+class SemanticFilterPort(Protocol):
+    def score(self, image_path: Path, text: str) -> float:
+        ...
+```
+
+返り値は0.0〜1.0の比較用スコアとして扱う。異なるCLIPモデル間で同一閾値が完全互換であるとは仮定しない。
+
+### TaggerPort
+
+```python
+class TaggerPort(Protocol):
+    def tag(self, image_path: Path) -> list[str]:
+        ...
+```
+
+### CaptionerPort
+
+```python
+class CaptionerPort(Protocol):
+    def caption(self, image_path: Path) -> str:
+        ...
+```
+
+## 19. Semantic Filter
+
+初期AdapterはOpenCLIPとする。
+
+処理:
+
+```text
+image
+  -> preprocess
+  -> encode_image(normalized)
+
+query
+  -> tokenizer
+  -> encode_text(normalized)
+
+score = cosine similarity mapped to 0..1
+```
+
+CLIPは「正しい/誤り」の絶対判定器として扱わない。検索語との関連度による候補順位付け・粗い除外に使う。
+
+閾値未満の画像は削除せず `datasets/rejected/semantic/` へ移動する。
+
+## 20. WD Tagger
+
+初期モデル:
+
+```text
+SmilingWolf/wd-eva02-large-tagger-v3
+```
+
+モデルと閾値はconfigで差し替え可能とする。
+
+公式モデルカードの推奨値を初期値の参考にするが、プロジェクトの目的に応じて調整できるようにする。
+
+タグは以下を分離して扱える構造にする。
+
+- rating
+- character
+- general
+
+Phase 2 CLIでは学習キャプション向けにgeneral + characterを主に利用する。
+
+## 21. VLM Caption
+
+Transformersのimage-to-text pipelineを利用するAdapterを用意する。
+
+モデル名はconfig指定。
+
+初期値は軽量な汎用image-to-textモデルを例示するが、モデル本体はGit管理しない。
+
+## 22. Sidecar Caption
+
+画像と同じstemの `.txt` を生成する。
+
+例:
+
+```text
+00001.png
+00001.txt
+```
+
+モード:
+
+- `tags`: WD Tagger結果
+- `caption`: VLM自然文
+- `combined`: tag列 + 自然文
+
+sd-scriptsのcaption file運用へそのまま接続できる形を維持する。
+
+## 23. Review昇格
+
+`review` コマンドは、指定フォルダ内の画像を `datasets/review/<collection>/` へ移動する。
+
+重要:
+
+- 自動処理だけで `gold` へ昇格しない
+- sidecar `.txt` があれば画像と一緒に移動する
+- provenance metadataは削除しない
+- Phase 3でmetadata statusの一括更新を追加する
+
+## 24. CLI追加
+
+```text
+local-ai semantic-filter <folder> "<text>" [--threshold N]
+local-ai tag <folder>
+local-ai caption <folder>
+local-ai prepare <folder> "<text>"
+local-ai review <folder>
+```
+
+### prepare
+
+以下を順番に実行する便利コマンド。
+
+```text
+dedup
+ -> semantic-filter
+ -> tag
+ -> optional caption
+```
+
+個別処理コマンドも残し、デバッグと再実行を容易にする。
+
+## 25. ML依存関係
+
+通常CLIとCIを重くしないため、ML依存を `requirements-ml.txt` へ分離する。
+
+想定:
+
+- torch
+- torchvision
+- open_clip_torch
+- transformers
+- huggingface_hub
+- onnxruntime
+- numpy
+- pandas
+
+Adapter内ではimportを遅延させる。ML依存が未導入でも `doctor`、Openverse収集、基本CLIは利用可能にする。
+
+## 26. Phase 2 Acceptance Criteria
+
+- CLIPスコアによって候補をrejectedへ分離できる
+- WD Taggerで画像ごとのtxtタグを生成できる
+- VLMで自然文captionを生成できる
+- rawデータをreviewへ明示的に昇格できる
+- ML機能未導入時に分かりやすいエラーを返す
+- configでモデル/thresholdを変更できる
+- Phase 1の軽量CIがMLモデルdownloadなしで成功する
