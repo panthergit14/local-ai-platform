@@ -10,6 +10,8 @@ paths:
   runs_database: data/runs.sqlite3
   feedback_database: data/feedback.sqlite3
   evaluation_outputs: outputs/evaluations
+  characters: data/characters
+  collected_text: knowledge/collected
 
 collector:
   provider: openverse
@@ -63,9 +65,10 @@ image:
   best_of_n:
     count: 16
     top_k: 4
-    semantic_weight: 0.60
-    tag_weight: 0.20
-    preference_weight: 0.20
+    semantic_weight: 0.50
+    tag_weight: 0.15
+    preference_weight: 0.15
+    identity_weight: 0.20
 
 review_ui:
   host: 127.0.0.1
