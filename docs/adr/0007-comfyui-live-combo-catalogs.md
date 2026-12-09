@@ -21,7 +21,7 @@ Workflow binding selection became metadata-driven in Phase 7, but users still ha
 
 ## Rationale
 
-ComfyUI INPUT_TYPES uses COMBO values as the authoritative set of selectable runtime strings for many loaders and sampler controls. The options can be generated dynamically from the local model directories, so querying the running server is more accurate than maintaining a static list in this application. citeturn562286search0turn562286search6
+ComfyUI INPUT_TYPES uses COMBO values as the authoritative set of selectable runtime strings for many loaders and sampler controls. The options can be generated dynamically from the local model directories, so querying the running server is more accurate than maintaining a static list in this application.
 
 ## Consequences
 
