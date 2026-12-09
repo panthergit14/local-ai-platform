@@ -1514,3 +1514,149 @@ GUIを主経路とし、CLIは検証・自動化用。
 - Character未指定でもテンプレート生成できる
 - 既存CLI workflow path方式も維持される
 - CIが成功する
+
+
+---
+
+# Phase 7 詳細設計: ComfyUI /object_info によるBinding選択UI
+
+## 64. 目的
+
+Workflow Templateのbinding編集からnode ID / input nameの文字入力を廃止し、
+ComfyUIサーバーが公開する `GET /object_info` のnode metadataを使ってDropdown選択にする。
+
+ComfyUIの `/object_info` は利用可能な全node classについて以下を返す。
+
+- display_name
+- category
+- python_module
+- required inputs
+- optional inputs
+- input_order
+- output types
+
+Custom Nodeもserver側へ登録されていれば同じendpointに現れる。
+
+## 65. ObjectInfo Adapter
+
+`ComfyUIAdapter` に以下を追加する。
+
+```python
+object_info(node_class: str | None = None) -> dict
+```
+
+- node_classなし -> `GET /object_info`
+- node_classあり -> `GET /object_info/{node_class}`
+- HTTP errorは握りつぶさずUIへ伝える
+
+## 66. Workflow Node Catalog
+
+Workflow Template ServiceはAPI Workflow内の各nodeについて、
+`class_type` をkeyに `/object_info` metadataと結合する。
+
+GUI用node choice:
+
+```text
+<node id> · <display_name> [<class_type>]
+```
+
+補助情報:
+
+- category
+- python_module
+- deprecated
+- experimental
+
+## 67. Input Catalog
+
+node選択後、そのnodeについてbinding可能なinputだけDropdownへ出す。
+
+候補は以下の交差集合を基本とする。
+
+```text
+workflow_node.inputs
+INTERSECT
+object_info.required + object_info.optional
+```
+
+理由:
+- object_infoに存在してもAPI Workflowにまだliteral/inputとして存在しない値を
+  勝手に新規挿入しない
+- runtime rendering時のvalidationと一致させる
+
+label例:
+
+```text
+text · STRING
+seed · INT
+strength_model · FLOAT
+lora_name · COMBO
+```
+
+object_infoにmetadataがないCustom Node inputは、
+Workflowに存在する限り `UNKNOWN` として候補に残す。
+
+## 68. Dropdown依存更新
+
+各bindingは:
+
+```text
+Node Dropdown
+   -> node.change
+Input Dropdown
+```
+
+の二段階。
+
+対象:
+
+- Positive prompt
+- Negative prompt
+- Seed
+- LoRA name
+- LoRA model strength
+- LoRA CLIP strength
+
+Analyze / Auto Detect時:
+1. Workflowを解析
+2. /object_info取得
+3. 全Node Dropdown choices更新
+4. 自動検出したnodeを初期選択
+5. 選択nodeに対応するInput Dropdown choices更新
+6. 自動検出したinputを初期選択
+
+## 69. 接続不能時
+
+ComfyUIが起動していない場合:
+
+- Workflow自体のnode ID / class_type / existing inputからDropdownは構築する
+- type/display_nameはfallback
+- Statusへ `/object_info unavailable` を表示
+- Template保存は可能
+
+したがってGUI設定作業をComfyUI接続の有無へ完全依存させない。
+
+## 70. 型ヒントによる候補強調
+
+将来の自動推定に使うため、semantic bindingごとに期待型を持つ。
+
+- prompt / negative -> STRING
+- seed -> INT
+- lora_name -> COMBO / STRING
+- strength -> FLOAT
+
+Phase 7ではDropdownのlabel表示とauto-detection補助に利用し、
+Custom Nodeに対して型だけでbindingを勝手に確定しない。
+
+## 71. Phase 7 Acceptance Criteria
+
+- ComfyUIAdapterが /object_info を取得できる
+- Workflow node一覧が表示名つきDropdownになる
+- node選択でinput Dropdownが動的更新される
+- required / optional input typeがlabelに出る
+- Custom Nodeも候補になる
+- /object_info接続失敗時もWorkflow由来fallbackが機能する
+- Auto Detect結果がDropdown初期値へ反映される
+- binding保存形式はPhase 6互換
+- 既存テンプレートを読み込める
+- CIが成功する
