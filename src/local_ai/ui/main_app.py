@@ -238,6 +238,34 @@ def launch_main_app(
         update = template_dropdown(value)
         return update, update, f"Saved template: {template['name']} ({value})"
 
+    def image_combo_updates(template_id: str | None):
+        return (
+            gr.Dropdown(
+                choices=backend.template_combo_choices(
+                    template_id,
+                    "checkpoint_name",
+                ),
+                value=None,
+                allow_custom_value=True,
+            ),
+            gr.Dropdown(
+                choices=backend.template_combo_choices(
+                    template_id,
+                    "sampler_name",
+                ),
+                value=None,
+                allow_custom_value=True,
+            ),
+            gr.Dropdown(
+                choices=backend.template_combo_choices(
+                    template_id,
+                    "scheduler",
+                ),
+                value=None,
+                allow_custom_value=True,
+            ),
+        )
+
     def write_text(prompt, character_id, use_rag, top_k):
         return backend.generate_text(
             prompt,
@@ -408,8 +436,11 @@ def launch_main_app(
                     lines=4,
                 )
                 with gr.Row():
-                    character_lora = gr.Textbox(
+                    character_lora = gr.Dropdown(
+                        choices=backend.global_lora_choices(),
+                        value=None,
                         label="LoRA filename (optional)",
+                        allow_custom_value=True,
                     )
                     character_lora_model = gr.Number(
                         label="LoRA model strength",
@@ -513,6 +544,33 @@ def launch_main_app(
                         choices=[],
                         label="LoRA CLIP strength input",
                     )
+                with gr.Row():
+                    checkpoint_node = gr.Dropdown(
+                        choices=[],
+                        label="Checkpoint node",
+                    )
+                    checkpoint_input = gr.Dropdown(
+                        choices=[],
+                        label="Checkpoint input",
+                    )
+                with gr.Row():
+                    sampler_node = gr.Dropdown(
+                        choices=[],
+                        label="Sampler node",
+                    )
+                    sampler_input = gr.Dropdown(
+                        choices=[],
+                        label="Sampler input",
+                    )
+                with gr.Row():
+                    scheduler_node = gr.Dropdown(
+                        choices=[],
+                        label="Scheduler node",
+                    )
+                    scheduler_input = gr.Dropdown(
+                        choices=[],
+                        label="Scheduler input",
+                    )
 
             with gr.Tab("Writer"):
                 writer_character = gr.Dropdown(
@@ -547,6 +605,25 @@ def launch_main_app(
                     label="Additional negative prompt",
                     lines=3,
                 )
+                with gr.Row():
+                    image_checkpoint = gr.Dropdown(
+                        choices=[],
+                        value=None,
+                        label="Checkpoint override",
+                        allow_custom_value=True,
+                    )
+                    image_sampler = gr.Dropdown(
+                        choices=[],
+                        value=None,
+                        label="Sampler override",
+                        allow_custom_value=True,
+                    )
+                    image_scheduler = gr.Dropdown(
+                        choices=[],
+                        value=None,
+                        label="Scheduler override",
+                        allow_custom_value=True,
+                    )
                 with gr.Row():
                     image_seed_strategy = gr.Dropdown(
                         choices=["random", "increment", "fixed"],
