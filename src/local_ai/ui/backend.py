@@ -246,9 +246,6 @@ class GuiBackend:
             lora_name=lora_name,
             lora_strength_model=lora_strength_model,
             lora_strength_clip=lora_strength_clip,
-            checkpoint_name=checkpoint_name,
-            sampler_name=sampler_name,
-            scheduler=scheduler,
         )
 
     def add_character_references(
@@ -421,6 +418,9 @@ class GuiBackend:
             lora_name=lora_name,
             lora_strength_model=lora_strength_model,
             lora_strength_clip=lora_strength_clip,
+            checkpoint_name=checkpoint_name,
+            sampler_name=sampler_name,
+            scheduler=scheduler,
         )
 
     def submit_template(
