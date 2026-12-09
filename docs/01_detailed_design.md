@@ -843,3 +843,199 @@ Phase 3では「workflow送信後に指定output folderを評価」する方式�
 - generated folderをOpenCLIPで評価しmanifest保存できる
 - 自動評価だけでgoldや学習データへ昇格しない
 - 既存CIが成功する
+
+
+---
+
+# Phase 4 詳細設計: Best-of-N生成と学習フィードバックループ
+
+## 35. 目的
+
+同一条件から複数画像を生成し、複合評価で順位付けし、上位候補だけをReviewへ送る。
+さらにReviewのApprove/Rejectを次回の評価・学習データ選定へ利用できる形で記録する。
+
+## 36. Best-of-N
+
+### 入力
+
+- ComfyUI API Workflow
+- generation prompt
+- candidate count N
+- top-k
+- output folder
+- scoring weights
+
+### 出力
+
+- candidate image paths
+- per-image scores
+- total score
+- rank
+- selected flag
+- evaluation manifest
+- selected review collection
+
+### 初期生成方式
+
+WorkflowをN回送信する。
+
+ComfyUIのWorkflow自体へseedやbatch sizeを埋め込めるため、
+Phase 4のManagerはWorkflow内部構造を決め打ちしない。
+必要ならWorkflowテンプレート側でseed randomizationを設定する。
+
+## 37. 複合評価
+
+初期Composite score:
+
+```text
+total =
+  semantic_weight * prompt_semantic_score
++ tag_weight * required_tag_score
++ preference_weight * learned_preference_score
+```
+
+### 37.1 Prompt semantic score
+
+OpenCLIPを利用する。
+CLIP系は画像特徴とテキスト特徴を正規化し、内積/類似度で候補を順位付けする用途に適している。
+
+### 37.2 Required tag score
+
+WD Taggerの出力タグと、指定required tagsの一致率。
+
+```text
+required_tag_score =
+matched_required_tags / required_tags
+```
+
+required tagsが空の場合はこの項目を無効化する。
+
+### 37.3 Learned preference score
+
+Review履歴から学習した軽量な選好モデルのスコア。
+
+Phase 4初期実装では、画像embeddingに対するApprove/Reject centroid方式とする。
+
+```text
+approve_centroid = mean(approved embeddings)
+reject_centroid  = mean(rejected embeddings)
+
+preference =
+cos(image, approve_centroid) - cos(image, reject_centroid)
+```
+
+0..1へ正規化してComposite scoreへ投入する。
+
+理由:
+- 追加の大型学習が不要
+- 少数のhuman reviewから利用可能
+- 後からMLP/logistic regression/DPO系へ置換可能
+
+## 38. Review Feedback Store
+
+SQLite:
+
+```text
+data/feedback.sqlite3
+```
+
+### FeedbackRecord
+
+- image_path
+- decision: approved/rejected
+- collection
+- reviewed_at
+- semantic_score
+- composite_score
+- embedding
+- tags
+- prompt
+
+ManualReviewServiceがApprove/Reject時に記録する。
+
+## 39. Candidate Ranking Manifest
+
+JSONL:
+
+```text
+outputs/evaluations/best_of_<timestamp>.jsonl
+```
+
+各行:
+
+- image_path
+- semantic_score
+- tag_score
+- preference_score
+- total_score
+- rank
+- selected
+- prompt
+- required_tags
+- weights
+
+## 40. Reviewへの選抜
+
+Best-of-Nで上位top-kだけを
+
+```text
+datasets/review/generated_<timestamp>/
+```
+
+へコピーする。
+
+原画像は生成output側に残す。
+Review側には画像 + sidecar caption + ranking metadataを置く。
+
+自動評価だけでgoldには送らない。
+
+## 41. 学習フィードバック
+
+初期ループ:
+
+```text
+generate N
+  -> composite rank
+  -> top-k to review
+  -> human approve/reject
+  -> feedback.sqlite3
+  -> preference centroid refresh
+  -> next best-of-N ranking
+```
+
+LoRA再学習用データへの反映は人間Approve済みgoldのみ。
+
+つまり:
+
+```text
+automatic score != training truth
+human approve -> gold -> training
+```
+
+## 42. CLI
+
+```text
+local-ai best-of-n \
+  <workflow> \
+  <output-folder> \
+  "<prompt>" \
+  --count 16 \
+  --top-k 4 \
+  --required-tag "blue hair" \
+  --required-tag "1girl"
+
+local-ai feedback-stats
+```
+
+## 43. Phase 4 Acceptance Criteria
+
+- N回のComfyUI generationを起動できる
+- 新規生成画像を候補として追跡できる
+- OpenCLIP semantic scoreを計算できる
+- WD Tagger required-tag一致率を計算できる
+- Review履歴からpreference scoreを計算できる
+- weighted compositeで順位付けできる
+- top-kのみreviewへコピーできる
+- approve/rejectがfeedback DBへ保存される
+- goldへの昇格はhuman approveのみ
+- CIが成功する
