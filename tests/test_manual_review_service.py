@@ -4,6 +4,7 @@ from pathlib import Path
 from PIL import Image
 
 from local_ai.application.manual_review_service import ManualReviewService
+from local_ai.infrastructure.feedback_store import FeedbackStore
 from local_ai.infrastructure.metadata_store import MetadataStore
 
 
@@ -26,6 +27,7 @@ def test_approve_moves_to_gold_and_syncs_metadata(tmp_path: Path) -> None:
         gold_root=tmp_path / "datasets" / "gold",
         rejected_root=tmp_path / "datasets" / "rejected",
         metadata=MetadataStore(metadata_root),
+        feedback=FeedbackStore(tmp_path / "feedback.sqlite3"),
     )
     target = service.approve(image, caption="approved caption")
 
@@ -34,3 +36,5 @@ def test_approve_moves_to_gold_and_syncs_metadata(tmp_path: Path) -> None:
     row = json.loads(manifest.read_text(encoding="utf-8"))
     assert row["status"] == "gold"
     assert row["local_path"] == target.as_posix()
+    feedback = FeedbackStore(tmp_path / "feedback.sqlite3").stats()
+    assert feedback["approved"] == 1
