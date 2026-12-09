@@ -27,14 +27,28 @@ class GeneratedImageEvaluationService:
         prompt: str,
         manifest_name: str | None = None,
     ) -> tuple[list[dict], Path]:
+        images = [
+            image
+            for image in sorted(folder.rglob("*"))
+            if image.is_file() and image.suffix.lower() in IMAGE_SUFFIXES
+        ]
+        return self.evaluate_paths(
+            images,
+            prompt,
+            manifest_name=manifest_name or folder.name or "evaluation",
+        )
+
+    def evaluate_paths(
+        self,
+        images: list[Path],
+        prompt: str,
+        manifest_name: str = "evaluation",
+    ) -> tuple[list[dict], Path]:
         self.output_root.mkdir(parents=True, exist_ok=True)
-        safe_name = manifest_name or folder.name or "evaluation"
-        manifest = self.output_root / f"{safe_name}.jsonl"
+        manifest = self.output_root / f"{manifest_name}.jsonl"
         records: list[dict] = []
 
-        for image in sorted(folder.rglob("*")):
-            if not image.is_file() or image.suffix.lower() not in IMAGE_SUFFIXES:
-                continue
+        for image in images:
             score = self.scorer.score(image, prompt)
             record = {
                 "image_path": str(image),
