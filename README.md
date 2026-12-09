@@ -143,7 +143,7 @@ local-ai gui
 - **Characters** — Character Profile、reference images、LoRA、generation / negative prompt
 - **Workflow Templates** — API Workflow登録、node/input自動検出、/object_info metadata、各種binding
 - **Writer** — Character-aware文章生成、optional RAG
-- **Image Generation** — Preset、single generation、Best-of-N、モデル/解像度/評価条件
+- **Image Generation** — 3ペインWorkspace（設定 / 候補Gallery / 評価・Review）、Preset、single generation、Best-of-N
 - **Asset Sets** — 複数Presetの順序付きBundle、並べ替え、Queue追加
 - **Generation Queue** — 複数Preset / Asset Setの逐次実行
 - **Image Collection** — Openverse収集、dedup、semantic filter、tag
@@ -152,6 +152,40 @@ local-ai gui
 - **Training** — sd-scripts training、Run history
 
 Generation Queueの実行イベントはローカルGPU競合を避けるため同時実行数1を基本としています。
+
+## Image Generation Workspace
+
+Image Generationは生成作業向けの3ペイン構成です。
+
+~~~text
+┌──────────────┬──────────────────────────┬──────────────────┐
+│ Settings     │ Generated Candidates     │ Evaluation       │
+│ ~30%         │ ~50%                     │ ~20%             │
+├──────────────┼──────────────────────────┼──────────────────┤
+│ Preset       │ large Best-of-N Gallery  │ selected preview │
+│ Character    │ rank / total score       │ score table      │
+│ Workflow     │ all candidates           │ detected tags    │
+│ Model        │                          │ caption          │
+│ Resolution   │                          │ Approve / Reject │
+│ Prompt       │                          │                  │
+└──────────────┴──────────────────────────┴──────────────────┘
+~~~
+
+Best-of-N後は全候補をrank順に中央Galleryへ表示します。top-k候補には `[REVIEW]` が付きます。
+
+候補を選択すると右ペインへ以下を表示します。
+
+- Total
+- Semantic
+- Tags
+- Preference
+- Identity
+- detected tags
+- Review caption
+
+top-k候補はImage Generation画面から直接 **Approve -> gold / Reject** できます。top-k外候補は比較用のview-onlyです。
+
+狭い画面ではGradioのRow/Column wrapにより縦方向へフォールバックします。
 
 ## Character Profiles
 
