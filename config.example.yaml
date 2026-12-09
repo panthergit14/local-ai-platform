@@ -6,6 +6,7 @@ paths:
   metadata: datasets/metadata
   sd_scripts: external/sd-scripts
   training_outputs: outputs/training
+  rag_database: data/rag.sqlite3
 
 collector:
   provider: openverse
@@ -41,6 +42,13 @@ writer:
   model: qwen3:8b
   temperature: 0.8
   num_ctx: 8192
+
+rag:
+  embedding_provider: ollama
+  embedding_model: qwen3-embedding:0.6b
+  chunk_chars: 1800
+  overlap_chars: 200
+  top_k: 5
 
 image:
   provider: comfyui
