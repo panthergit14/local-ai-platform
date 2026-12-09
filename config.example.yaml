@@ -1,0 +1,34 @@
+project:
+  name: local-ai-platform
+
+paths:
+  datasets: datasets
+  metadata: datasets/metadata
+  sd_scripts: external/sd-scripts
+  training_outputs: outputs/training
+
+collector:
+  provider: openverse
+  max_images: 100
+  min_width: 768
+  min_height: 768
+  timeout_seconds: 30
+  user_agent: local-ai-platform/0.1
+  dedup:
+    phash_distance: 5
+
+writer:
+  provider: ollama
+  base_url: http://127.0.0.1:11434
+  model: qwen3:8b
+  temperature: 0.8
+  num_ctx: 8192
+
+image:
+  provider: comfyui
+  base_url: http://127.0.0.1:8188
+
+training:
+  provider: sd-scripts
+  python: python
+  mixed_precision: bf16
