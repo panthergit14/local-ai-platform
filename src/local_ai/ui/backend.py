@@ -15,6 +15,7 @@ from local_ai.application.comfyui_schema_service import ComfyUIWorkflowSchemaSer
 from local_ai.application.character_identity_service import CharacterIdentityService
 from local_ai.application.character_writer_service import CharacterWriterService
 from local_ai.application.collect_service import CollectService, DedupService
+from local_ai.application.generation_preset_service import GenerationPresetService
 from local_ai.application.image_service import ImageService
 from local_ai.application.manual_review_service import ManualReviewService
 from local_ai.application.preference_service import PreferenceService
@@ -31,6 +32,7 @@ from local_ai.application.workflow_template_service import WorkflowTemplateServi
 from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.character_store import CharacterProfileStore
 from local_ai.infrastructure.feedback_store import FeedbackStore
+from local_ai.infrastructure.generation_preset_store import GenerationPresetStore
 from local_ai.infrastructure.image_utils import IMAGE_SUFFIXES
 from local_ai.infrastructure.metadata_store import MetadataStore
 from local_ai.infrastructure.run_registry import TrainingRunRegistry
@@ -51,6 +53,9 @@ class GuiBackend:
         self.runs = TrainingRunRegistry(Path(paths["runs_database"]))
         self.workflow_templates = WorkflowTemplateStore(
             Path(paths["workflow_templates"])
+        )
+        self.generation_presets = GenerationPresetStore(
+            Path(paths["generation_presets"])
         )
 
         self._clip: OpenCLIPSemanticFilter | None = None
@@ -211,6 +216,69 @@ class GuiBackend:
             workflow_path=Path(workflow_path),
             bindings=bindings,
             template_id=template_id or None,
+        )
+
+    def generation_preset_choices(self) -> list[tuple[str, str]]:
+        return [
+            (preset["name"], preset["preset_id"])
+            for preset in self.generation_presets.list()
+        ]
+
+    def get_generation_preset(self, preset_id: str | None) -> dict | None:
+        if not preset_id:
+            return None
+        return self.generation_presets.get(preset_id)
+
+    def save_generation_preset(
+        self,
+        *,
+        preset_id: str | None,
+        name: str,
+        character_id: str | None,
+        workflow_template_id: str | None,
+        checkpoint_name: str,
+        sampler_name: str,
+        scheduler: str,
+        width: int,
+        height: int,
+        additional_positive_prompt: str,
+        additional_negative_prompt: str,
+        seed_strategy: str,
+        seed: int | None,
+        candidate_count: int,
+        top_k: int,
+        required_tags_text: str,
+        semantic_weight: float,
+        tag_weight: float,
+        preference_weight: float,
+        identity_weight: float,
+    ) -> dict:
+        required_tags = [
+            item.strip()
+            for item in required_tags_text.replace("\n", ",").split(",")
+            if item.strip()
+        ]
+        return GenerationPresetService(self.generation_presets).save(
+            preset_id=preset_id or None,
+            name=name,
+            character_id=character_id,
+            workflow_template_id=workflow_template_id,
+            checkpoint_name=checkpoint_name,
+            sampler_name=sampler_name,
+            scheduler=scheduler,
+            width=int(width),
+            height=int(height),
+            additional_positive_prompt=additional_positive_prompt,
+            additional_negative_prompt=additional_negative_prompt,
+            seed_strategy=seed_strategy,
+            seed=seed,
+            candidate_count=int(candidate_count),
+            top_k=int(top_k),
+            required_tags=required_tags,
+            semantic_weight=float(semantic_weight),
+            tag_weight=float(tag_weight),
+            preference_weight=float(preference_weight),
+            identity_weight=float(identity_weight),
         )
 
     def character_choices(self) -> list[tuple[str, str]]:
@@ -388,6 +456,8 @@ class GuiBackend:
         checkpoint_name: str = "",
         sampler_name: str = "",
         scheduler: str = "",
+        width: int | None = None,
+        height: int | None = None,
         count: int = 1,
     ) -> list[dict]:
         character = self.get_character(character_id)
@@ -421,6 +491,8 @@ class GuiBackend:
             checkpoint_name=checkpoint_name,
             sampler_name=sampler_name,
             scheduler=scheduler,
+            width=width,
+            height=height,
         )
 
     def submit_template(
@@ -434,17 +506,21 @@ class GuiBackend:
         checkpoint_name: str = "",
         sampler_name: str = "",
         scheduler: str = "",
+        width: int | None = None,
+        height: int | None = None,
     ) -> str:
         workflow = self.render_workflow_template(
-            template_id,
-            character_id,
-            positive_prompt,
-            negative_prompt,
-            seed_strategy,
-            seed,
-            checkpoint_name,
-            sampler_name,
-            scheduler,
+            template_id=template_id,
+            character_id=character_id,
+            positive_prompt=positive_prompt,
+            negative_prompt=negative_prompt,
+            seed_strategy=seed_strategy,
+            seed=seed,
+            checkpoint_name=checkpoint_name,
+            sampler_name=sampler_name,
+            scheduler=scheduler,
+            width=width,
+            height=height,
             count=1,
         )[0]
         result = ComfyUIAdapter(self.config["image"]["base_url"]).submit(workflow)
@@ -471,17 +547,25 @@ class GuiBackend:
         checkpoint_name: str = "",
         sampler_name: str = "",
         scheduler: str = "",
+        width: int | None = None,
+        height: int | None = None,
+        semantic_weight: float | None = None,
+        tag_weight: float | None = None,
+        preference_weight: float | None = None,
+        identity_weight: float | None = None,
     ) -> tuple[str, list[str]]:
         workflows = self.render_workflow_template(
-            template_id,
-            character_id,
-            positive_prompt,
-            negative_prompt,
-            seed_strategy,
-            seed,
-            checkpoint_name,
-            sampler_name,
-            scheduler,
+            template_id=template_id,
+            character_id=character_id,
+            positive_prompt=positive_prompt,
+            negative_prompt=negative_prompt,
+            seed_strategy=seed_strategy,
+            seed=seed,
+            checkpoint_name=checkpoint_name,
+            sampler_name=sampler_name,
+            scheduler=scheduler,
+            width=width,
+            height=height,
             count=count,
         )
         best_cfg = self.config["image"].get("best_of_n", {})
@@ -505,10 +589,22 @@ class GuiBackend:
             tagger=self.tagger(),
             preference=PreferenceService(clip, self.feedback),
             identity=identity,
-            semantic_weight=float(best_cfg.get("semantic_weight", 0.50)),
-            tag_weight=float(best_cfg.get("tag_weight", 0.15)),
-            preference_weight=float(best_cfg.get("preference_weight", 0.15)),
-            identity_weight=float(best_cfg.get("identity_weight", 0.20)),
+            semantic_weight=(
+                float(best_cfg.get("semantic_weight", 0.50))
+                if semantic_weight is None else float(semantic_weight)
+            ),
+            tag_weight=(
+                float(best_cfg.get("tag_weight", 0.15))
+                if tag_weight is None else float(tag_weight)
+            ),
+            preference_weight=(
+                float(best_cfg.get("preference_weight", 0.15))
+                if preference_weight is None else float(preference_weight)
+            ),
+            identity_weight=(
+                float(best_cfg.get("identity_weight", 0.20))
+                if identity_weight is None else float(identity_weight)
+            ),
         )
         service = BestOfNService(
             generator=ComfyUIAdapter(self.config["image"]["base_url"]),
