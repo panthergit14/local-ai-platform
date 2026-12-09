@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 from local_ai.domain.ports import CaptionerPort, SemanticFilterPort, TaggerPort
 from local_ai.infrastructure.image_utils import IMAGE_SUFFIXES, move_unique
+from local_ai.infrastructure.metadata_store import MetadataStore
 
 
 class SemanticFilterService:
@@ -15,10 +16,12 @@ class SemanticFilterService:
         scorer: SemanticFilterPort,
         rejected_dir: Path,
         threshold: float,
+        metadata: MetadataStore | None = None,
     ) -> None:
         self.scorer = scorer
         self.rejected_dir = rejected_dir
         self.threshold = threshold
+        self.metadata = metadata
 
     def run(self, folder: Path, query: str) -> tuple[int, int]:
         kept = 0
@@ -26,14 +29,28 @@ class SemanticFilterService:
         for path in sorted(folder.rglob("*")):
             if not path.is_file() or path.suffix.lower() not in IMAGE_SUFFIXES:
                 continue
+
             score = self.scorer.score(path, query)
             if score < self.threshold:
                 sidecar = path.with_suffix(".txt")
                 target = move_unique(path, self.rejected_dir)
                 if sidecar.exists():
                     shutil.move(str(sidecar), str(target.with_suffix(".txt")))
+                if self.metadata:
+                    self.metadata.update(
+                        path,
+                        new_path=target,
+                        status="rejected",
+                        rejection_reason="semantic_filter",
+                        semantic_score=score,
+                    )
                 rejected += 1
             else:
+                if self.metadata:
+                    self.metadata.update(
+                        path,
+                        semantic_score=score,
+                    )
                 kept += 1
         return kept, rejected
 
@@ -89,8 +106,13 @@ class ReviewService:
     This service never promotes data to gold.
     """
 
-    def __init__(self, review_root: Path) -> None:
+    def __init__(
+        self,
+        review_root: Path,
+        metadata: MetadataStore | None = None,
+    ) -> None:
         self.review_root = review_root
+        self.metadata = metadata
 
     def promote(self, folder: Path) -> tuple[int, Path]:
         destination = self.review_root / folder.name
@@ -98,13 +120,21 @@ class ReviewService:
         moved = 0
 
         for image in list(SidecarService._images(folder)):
+            original = image
             target = destination / image.name
             if target.exists():
                 target = self._unique_target(destination, image)
             shutil.move(str(image), str(target))
-            sidecar = image.with_suffix(".txt")
+            sidecar = original.with_suffix(".txt")
             if sidecar.exists():
                 shutil.move(str(sidecar), str(target.with_suffix(".txt")))
+            if self.metadata:
+                self.metadata.update(
+                    original,
+                    new_path=target,
+                    status="review",
+                    rejection_reason=None,
+                )
             moved += 1
 
         return moved, destination
