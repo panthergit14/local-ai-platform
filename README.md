@@ -853,3 +853,81 @@ docs/
 
 今後の実装では、変更した責務に対応する設計MDだけを更新します。
 システム境界が変わる場合のみ `00_overall_design.md` も更新し、大きな技術判断はADRへ記録します。
+
+
+## Preset Bundle / Asset Set
+
+複数Generation Presetの順序を、再利用可能なAsset Setとして保存できます。
+
+例:
+
+```text
+Character full asset set
+  1. normal portrait
+  2. battle face
+  3. walk sprite
+```
+
+保存先:
+
+```text
+data/preset_bundles/<bundle_id>.json
+```
+
+BundleはPreset内容を複製せず、順序付き `preset_ids` だけを保持します。
+
+そのため:
+
+- Presetのpromptを修正
+- Checkpointを変更
+- 解像度を変更
+- Best-of-N評価weightを変更
+
+してもAsset Setを更新する必要はありません。
+
+### Asset Sets GUI
+
+統合GUIの **Asset Sets** タブでは:
+
+1. Presetを1つずつ追加
+2. 一覧から選択
+3. **Move Up / Move Down** で順序変更
+4. Name / Description / Category / Tagsを設定
+5. Save as new / Update selected
+6. **Add Asset Set to Queue**
+
+と操作できます。
+
+**Add Asset Set to Queue** を押すと、保存済みPreset順のまま1つのbatchとしてGeneration Queueへ展開されます。
+
+```text
+Asset Set
+  ├─ Preset A
+  ├─ Preset B
+  └─ Preset C
+       ↓
+Generation Queue
+  A -> B -> C
+```
+
+Bundle内に削除済みPresetが含まれる場合は、残りだけを無言で実行せずmissing presetとしてエラーにします。
+
+### Design ownership
+
+Asset Setの現在仕様:
+
+```text
+docs/design/09_asset_sets.md
+```
+
+Queueへの展開:
+
+```text
+docs/design/07_generation_queue.md
+```
+
+GUI連携:
+
+```text
+docs/design/06_gui_presets.md
+```
