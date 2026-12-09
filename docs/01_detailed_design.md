@@ -549,3 +549,117 @@ Adapter内ではimportを遅延させる。ML依存が未導入でも `doctor`�
 - ML機能未導入時に分かりやすいエラーを返す
 - configでモデル/thresholdを変更できる
 - Phase 1の軽量CIがMLモデルdownloadなしで成功する
+
+
+## 27. RAG設計
+
+文章生成側の知識参照は、初期実装では外部Vector DBを必須にしない。
+
+構成:
+
+```text
+Markdown / TXT
+   |
+   v
+DocumentLoader
+   |
+   v
+Chunker
+   |
+   v
+EmbeddingPort (Ollama /api/embed)
+   |
+   v
+SQLiteVectorStore
+   |
+   +-- chunks
+   +-- embeddings
+   +-- source path
+   +-- chunk index
+   |
+question
+   |
+   v
+embedding
+   |
+   v
+cosine similarity top-k
+   |
+   v
+context injection
+   |
+   v
+WriterPort
+```
+
+### 27.1 EmbeddingPort
+
+```python
+class EmbeddingPort(Protocol):
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        ...
+```
+
+初期AdapterはOllamaの `POST /api/embed` を利用する。
+
+### 27.2 VectorStorePort
+
+```python
+class VectorStorePort(Protocol):
+    def replace_source(self, source: str, chunks: list[StoredChunk]) -> None:
+        ...
+    def search(self, query_embedding: list[float], limit: int) -> list[StoredChunk]:
+        ...
+```
+
+初期実装はSQLite。
+
+理由:
+- ローカルのみで完結
+- 追加サーバー不要
+- 小〜中規模のゲーム設定資料に十分
+- 後からChroma/Qdrant等のAdapterへ差し替え可能
+
+### 27.3 Chunking
+
+初期値:
+- chunk_chars: 1800
+- overlap_chars: 200
+
+段落境界を優先しつつ、巨大段落は文字数で分割する。
+
+### 27.4 対象ファイル
+
+初期対応:
+- `.md`
+- `.txt`
+
+バイナリ/PDF/DOCXは別Loaderとして後から追加する。
+
+### 27.5 CLI
+
+```text
+local-ai rag-index knowledge/
+local-ai rag-ask "ヴェーラの加入経緯は？" --top-k 5
+```
+
+### 27.6 RAG回答ルール
+
+Writerへ渡すsystem/contextでは以下を明示する。
+
+- retrieved contextを優先
+- contextにない事実を勝手に確定しない
+- source pathを保持し、将来的に引用表示できるようにする
+
+## 28. Phase 2 完了条件
+
+Phase 2は以下を満たした時点で完了とする。
+
+- semantic filter
+- WD Tagger
+- VLM caption
+- review昇格
+- Ollama embeddings
+- SQLite local RAG
+- RAG index / ask CLI
+- optional ML依存が通常CIを壊さない
