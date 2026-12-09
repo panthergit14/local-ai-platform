@@ -62,3 +62,8 @@ class VectorStorePort(Protocol):
         limit: int,
     ) -> list[StoredChunk]:
         """Return nearest chunks ordered by similarity."""
+
+
+class ImageEmbeddingPort(Protocol):
+    def image_embedding(self, image_path: Path) -> list[float]:
+        """Return a normalized embedding vector for an image."""
