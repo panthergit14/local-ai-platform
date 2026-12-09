@@ -154,6 +154,39 @@ class GuiBackend:
             "warning": schema["warning"],
         }
 
+    def global_lora_choices(self) -> list[str]:
+        try:
+            return ComfyUIWorkflowSchemaService(
+                ComfyUIAdapter(self.config["image"]["base_url"])
+            ).global_combo_options("lora_name")
+        except Exception:
+            return []
+
+    def template_combo_choices(
+        self,
+        template_id: str | None,
+        binding_key: str,
+    ) -> list[str]:
+        if not template_id:
+            return []
+        template = self.get_workflow_template(template_id)
+        if not template:
+            return []
+        binding = template.get("bindings", {}).get(binding_key)
+        if not binding:
+            return []
+        try:
+            service = ComfyUIWorkflowSchemaService(
+                ComfyUIAdapter(self.config["image"]["base_url"])
+            )
+            return service.combo_options(
+                Path(template["source_workflow"]),
+                str(binding["node_id"]),
+                str(binding["input_name"]),
+            )
+        except Exception:
+            return []
+
     def workflow_input_choices(
         self,
         workflow_path: str,
@@ -213,6 +246,9 @@ class GuiBackend:
             lora_name=lora_name,
             lora_strength_model=lora_strength_model,
             lora_strength_clip=lora_strength_clip,
+            checkpoint_name=checkpoint_name,
+            sampler_name=sampler_name,
+            scheduler=scheduler,
         )
 
     def add_character_references(
@@ -352,6 +388,9 @@ class GuiBackend:
         negative_prompt: str,
         seed_strategy: str,
         seed: int | None,
+        checkpoint_name: str = "",
+        sampler_name: str = "",
+        scheduler: str = "",
         count: int = 1,
     ) -> list[dict]:
         character = self.get_character(character_id)
@@ -392,6 +431,9 @@ class GuiBackend:
         negative_prompt: str,
         seed_strategy: str,
         seed: int | None,
+        checkpoint_name: str = "",
+        sampler_name: str = "",
+        scheduler: str = "",
     ) -> str:
         workflow = self.render_workflow_template(
             template_id,
@@ -400,6 +442,9 @@ class GuiBackend:
             negative_prompt,
             seed_strategy,
             seed,
+            checkpoint_name,
+            sampler_name,
+            scheduler,
             count=1,
         )[0]
         result = ComfyUIAdapter(self.config["image"]["base_url"]).submit(workflow)
@@ -423,6 +468,9 @@ class GuiBackend:
         required_tags_text: str,
         seed_strategy: str,
         seed: int | None,
+        checkpoint_name: str = "",
+        sampler_name: str = "",
+        scheduler: str = "",
     ) -> tuple[str, list[str]]:
         workflows = self.render_workflow_template(
             template_id,
@@ -431,6 +479,9 @@ class GuiBackend:
             negative_prompt,
             seed_strategy,
             seed,
+            checkpoint_name,
+            sampler_name,
+            scheduler,
             count=count,
         )
         best_cfg = self.config["image"].get("best_of_n", {})
