@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from local_ai.adapters.comfyui import ComfyUIAdapter
@@ -12,6 +13,8 @@ from local_ai.adapters.sd_scripts import SdScriptsAdapter
 from local_ai.adapters.transformers_captioner import TransformersCaptioner
 from local_ai.adapters.wd_tagger import WDTaggerAdapter
 from local_ai.application.collect_service import CollectService, DedupService
+from local_ai.application.evaluation_service import GeneratedImageEvaluationService
+from local_ai.application.generate_evaluate_service import GenerateEvaluateService
 from local_ai.application.image_service import ImageService
 from local_ai.application.preparation_service import (
     ReviewService,
@@ -23,6 +26,8 @@ from local_ai.application.training_service import TrainingService
 from local_ai.application.writer_service import WriterService
 from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.config import load_config
+from local_ai.infrastructure.metadata_store import MetadataStore
+from local_ai.infrastructure.run_registry import TrainingRunRegistry
 from local_ai.infrastructure.sqlite_vector_store import SQLiteVectorStore
 
 
@@ -73,11 +78,20 @@ def _captioner(config: dict) -> TransformersCaptioner:
     )
 
 
+def _metadata(config: dict) -> MetadataStore:
+    return MetadataStore(Path(config["paths"]["metadata"]))
+
+
+def _run_registry(config: dict) -> TrainingRunRegistry:
+    return TrainingRunRegistry(Path(config["paths"]["runs_database"]))
+
+
 def _dedup_service(config: dict) -> DedupService:
     threshold = int(config["collector"].get("dedup", {}).get("phash_distance", 5))
     return DedupService(
         rejected_dir=Path(config["paths"]["datasets"]) / "rejected" / "duplicates",
         threshold=threshold,
+        metadata=_metadata(config),
     )
 
 
@@ -90,6 +104,20 @@ def _semantic_service(
         scorer=_semantic_filter(config),
         rejected_dir=Path(config["paths"]["datasets"]) / "rejected" / "semantic",
         threshold=configured if threshold is None else threshold,
+        metadata=_metadata(config),
+    )
+
+
+def _evaluation_service(
+    config: dict,
+    threshold: float | None = None,
+) -> GeneratedImageEvaluationService:
+    image_config = config["image"]
+    configured = float(image_config.get("evaluation_threshold", 0.60))
+    return GeneratedImageEvaluationService(
+        scorer=_semantic_filter(config),
+        threshold=configured if threshold is None else threshold,
+        output_root=Path(config["paths"]["evaluation_outputs"]),
     )
 
 
@@ -107,6 +135,10 @@ def _rag_service(config: dict) -> RagService:
         chunk_chars=int(rag.get("chunk_chars", 1800)),
         overlap_chars=int(rag.get("overlap_chars", 200)),
     )
+
+
+def _print_run(run: dict) -> None:
+    print(json.dumps(run, ensure_ascii=False, indent=2))
 
 
 def main() -> int:
@@ -147,6 +179,12 @@ def main() -> int:
     review_parser = sub.add_parser("review")
     review_parser.add_argument("folder")
 
+    sub.add_parser("metadata-sync")
+
+    review_ui_parser = sub.add_parser("review-ui")
+    review_ui_parser.add_argument("--host")
+    review_ui_parser.add_argument("--port", type=int)
+
     rag_index_parser = sub.add_parser("rag-index")
     rag_index_parser.add_argument("path")
 
@@ -157,10 +195,29 @@ def main() -> int:
     image_parser = sub.add_parser("image")
     image_parser.add_argument("workflow")
 
+    evaluate_parser = sub.add_parser("evaluate-generated")
+    evaluate_parser.add_argument("folder")
+    evaluate_parser.add_argument("prompt")
+    evaluate_parser.add_argument("--threshold", type=float)
+    evaluate_parser.add_argument("--name")
+
+    loop_parser = sub.add_parser("generate-evaluate")
+    loop_parser.add_argument("workflow")
+    loop_parser.add_argument("output_folder")
+    loop_parser.add_argument("prompt")
+    loop_parser.add_argument("--threshold", type=float)
+    loop_parser.add_argument("--timeout", type=float)
+
     train_parser = sub.add_parser("train")
     train_parser.add_argument("dataset_config")
     train_parser.add_argument("--base-model")
     train_parser.add_argument("--name", default="local_ai_lora")
+
+    runs_parser = sub.add_parser("runs")
+    runs_parser.add_argument("--limit", type=int, default=20)
+
+    show_parser = sub.add_parser("run-show")
+    show_parser.add_argument("run_id")
 
     args = parser.parse_args()
     config = load_config(args.config)
@@ -172,11 +229,11 @@ def main() -> int:
             Path(config["paths"]["sd_scripts"]),
             str(config["training"].get("python", "python")),
         )
-        rag_database = Path(config["paths"]["rag_database"])
         print(f"Ollama:     {'OK' if writer.health() else 'NOT REACHABLE'}")
         print(f"ComfyUI:    {'OK' if image.health() else 'NOT REACHABLE'}")
         print(f"sd-scripts: {'OK' if trainer.exists() else 'NOT INSTALLED'}")
-        print(f"RAG DB:     {rag_database}")
+        print(f"RAG DB:     {config['paths']['rag_database']}")
+        print(f"Runs DB:    {config['paths']['runs_database']}")
         return 0
 
     if args.command == "write":
@@ -261,11 +318,29 @@ def main() -> int:
 
     if args.command == "review":
         service = ReviewService(
-            review_root=Path(config["paths"]["datasets"]) / "review"
+            review_root=Path(config["paths"]["datasets"]) / "review",
+            metadata=_metadata(config),
         )
         moved, destination = service.promote(Path(args.folder))
         print(f"moved to review: {moved}")
         print(f"destination: {destination}")
+        return 0
+
+    if args.command == "metadata-sync":
+        counts = _metadata(config).reconcile(Path(config["paths"]["datasets"]))
+        print(json.dumps(counts, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "review-ui":
+        from local_ai.ui.review_app import launch_review_app
+
+        ui = config.get("review_ui", {})
+        launch_review_app(
+            dataset_root=Path(config["paths"]["datasets"]),
+            metadata_root=Path(config["paths"]["metadata"]),
+            host=args.host or str(ui.get("host", "127.0.0.1")),
+            port=args.port or int(ui.get("port", 7860)),
+        )
         return 0
 
     if args.command == "rag-index":
@@ -291,12 +366,57 @@ def main() -> int:
         print(service.submit_file(Path(args.workflow)))
         return 0
 
+    if args.command == "evaluate-generated":
+        records, manifest = _evaluation_service(
+            config,
+            args.threshold,
+        ).evaluate_folder(
+            Path(args.folder),
+            args.prompt,
+            manifest_name=args.name,
+        )
+        passed = sum(1 for record in records if record["passed"])
+        print(f"evaluated: {len(records)}")
+        print(f"passed: {passed}")
+        print(f"failed: {len(records) - passed}")
+        print(f"manifest: {manifest}")
+        return 0
+
+    if args.command == "generate-evaluate":
+        image_config = config["image"]
+        service = GenerateEvaluateService(
+            generator=ComfyUIAdapter(image_config["base_url"]),
+            evaluator=_evaluation_service(config, args.threshold),
+        )
+        submit_result, records, manifest = service.run(
+            workflow_path=Path(args.workflow),
+            output_folder=Path(args.output_folder),
+            prompt=args.prompt,
+            timeout_seconds=(
+                args.timeout
+                if args.timeout is not None
+                else float(image_config.get("generation_timeout_seconds", 300))
+            ),
+            poll_seconds=float(image_config.get("generation_poll_seconds", 1)),
+            settle_seconds=float(image_config.get("generation_settle_seconds", 2)),
+        )
+        passed = sum(1 for record in records if record["passed"])
+        print(f"submit: {submit_result}")
+        print(f"new images evaluated: {len(records)}")
+        print(f"passed: {passed}")
+        print(f"manifest: {manifest}")
+        return 0
+
     if args.command == "train":
         trainer = SdScriptsAdapter(
             Path(config["paths"]["sd_scripts"]),
             str(config["training"].get("python", "python")),
         )
-        service = TrainingService(trainer)
+        service = TrainingService(
+            trainer,
+            registry=_run_registry(config),
+            trainer_name="sd-scripts",
+        )
         request = TrainingRequest(
             dataset_config=Path(args.dataset_config).resolve(),
             output_dir=Path(config["paths"]["training_outputs"]).resolve(),
@@ -304,7 +424,27 @@ def main() -> int:
             base_model=args.base_model,
             mixed_precision=str(config["training"].get("mixed_precision", "bf16")),
         )
-        return service.run(request)
+        run_id, exit_code = service.run_tracked(request)
+        print(f"run_id: {run_id}")
+        print(f"exit_code: {exit_code}")
+        return exit_code
+
+    if args.command == "runs":
+        runs = _run_registry(config).list(limit=args.limit)
+        for run in runs:
+            print(
+                f"{run['run_id']}  {run['status']:<9}  "
+                f"{run['created_at']}  {run['output_name']}"
+            )
+        return 0
+
+    if args.command == "run-show":
+        run = _run_registry(config).get(args.run_id)
+        if run is None:
+            print(f"Run not found: {args.run_id}")
+            return 1
+        _print_run(run)
+        return 0
 
     return 2
 
