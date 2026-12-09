@@ -1530,29 +1530,100 @@ def launch_main_app(
                 )
 
             with gr.Tab("Dataset / Review"):
-                review_collection_dropdown = gr.Dropdown(
-                    choices=backend.review_collections(),
-                    value=None,
-                    label="Review collection",
-                )
-                review_refresh = gr.Button("Refresh collection")
-                review_gallery = gr.Gallery(
-                    label="Images",
-                    columns=5,
-                    type="filepath",
+                gr.Markdown(
+                    "## Bulk Review Workspace\n"
+                    "Galleryをクリックして複数選択し、ページ単位または選択単位で"
+                    "Approve / Rejectできます。"
                 )
                 review_paths = gr.State([])
+                review_selected_paths = gr.State([])
                 review_selected = gr.State("")
+
                 with gr.Row():
-                    review_image = gr.Image(label="Selected", type="filepath")
+                    review_collection_dropdown = gr.Dropdown(
+                        choices=backend.review_collections(),
+                        value=None,
+                        label="Review collection",
+                        scale=3,
+                    )
+                    review_filter = gr.Textbox(
+                        label="Filter filename / caption",
+                        placeholder="tag or filename",
+                        scale=3,
+                    )
+                    review_page_size = gr.Dropdown(
+                        choices=[25, 50, 100, 200],
+                        value=50,
+                        label="Page size",
+                        scale=1,
+                    )
+                    review_refresh = gr.Button("Apply / Refresh", scale=1)
+
+                with gr.Row():
+                    review_prev = gr.Button("Previous")
+                    review_page_number = gr.Number(
+                        value=1,
+                        precision=0,
+                        label="Page",
+                    )
+                    review_next = gr.Button("Next")
+                    review_page_info = gr.Textbox(
+                        label="Page / selection",
+                        interactive=False,
+                        scale=3,
+                    )
+
+                with gr.Row():
+                    review_select_page = gr.Button("Select page")
+                    review_invert_page = gr.Button("Invert page")
+                    review_clear_selection = gr.Button("Clear selection")
+                    review_selected_count = gr.Textbox(
+                        value="0",
+                        label="Selected",
+                        interactive=False,
+                    )
+
+                review_gallery = gr.Gallery(
+                    label="Images · click to toggle selection",
+                    columns=6,
+                    rows=5,
+                    height=720,
+                    type="filepath",
+                    allow_preview=True,
+                )
+
+                gr.Markdown("### Selected image")
+                with gr.Row():
+                    review_image = gr.Image(
+                        label="Preview",
+                        type="filepath",
+                        height=420,
+                    )
                     review_caption = gr.Textbox(
                         label="Caption / tags",
-                        lines=12,
+                        lines=16,
                     )
+
                 with gr.Row():
-                    review_approve = gr.Button("Approve -> gold", variant="primary")
-                    review_reject = gr.Button("Reject")
-                review_status = gr.Textbox(label="Status", interactive=False)
+                    review_approve = gr.Button(
+                        "Approve current -> gold",
+                        variant="primary",
+                    )
+                    review_reject = gr.Button("Reject current")
+
+                gr.Markdown("### Bulk actions")
+                with gr.Row():
+                    review_bulk_approve = gr.Button(
+                        "Approve selected -> gold",
+                        variant="primary",
+                    )
+                    review_bulk_reject = gr.Button("Reject selected")
+
+                review_status = gr.Textbox(
+                    label="Status",
+                    lines=5,
+                    interactive=False,
+                )
 
             with gr.Tab("Training"):
                 train_config = gr.Textbox(
