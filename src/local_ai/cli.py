@@ -12,20 +12,24 @@ from local_ai.adapters.openverse import OpenverseAdapter
 from local_ai.adapters.sd_scripts import SdScriptsAdapter
 from local_ai.adapters.transformers_captioner import TransformersCaptioner
 from local_ai.adapters.wd_tagger import WDTaggerAdapter
+from local_ai.application.best_of_n_service import BestOfNService
 from local_ai.application.collect_service import CollectService, DedupService
 from local_ai.application.evaluation_service import GeneratedImageEvaluationService
 from local_ai.application.generate_evaluate_service import GenerateEvaluateService
 from local_ai.application.image_service import ImageService
+from local_ai.application.preference_service import PreferenceService
 from local_ai.application.preparation_service import (
     ReviewService,
     SemanticFilterService,
     SidecarService,
 )
+from local_ai.application.ranking_service import CompositeRankingService
 from local_ai.application.rag_service import RagService
 from local_ai.application.training_service import TrainingService
 from local_ai.application.writer_service import WriterService
 from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.config import load_config
+from local_ai.infrastructure.feedback_store import FeedbackStore
 from local_ai.infrastructure.metadata_store import MetadataStore
 from local_ai.infrastructure.run_registry import TrainingRunRegistry
 from local_ai.infrastructure.sqlite_vector_store import SQLiteVectorStore
@@ -84,6 +88,28 @@ def _metadata(config: dict) -> MetadataStore:
 
 def _run_registry(config: dict) -> TrainingRunRegistry:
     return TrainingRunRegistry(Path(config["paths"]["runs_database"]))
+
+
+def _feedback_store(config: dict) -> FeedbackStore:
+    return FeedbackStore(Path(config["paths"]["feedback_database"]))
+
+
+def _ranking_service(config: dict) -> CompositeRankingService:
+    image_config = config["image"]
+    best = image_config.get("best_of_n", {})
+    clip = _semantic_filter(config)
+    preference = PreferenceService(
+        embedder=clip,
+        feedback=_feedback_store(config),
+    )
+    return CompositeRankingService(
+        semantic=clip,
+        tagger=_tagger(config),
+        preference=preference,
+        semantic_weight=float(best.get("semantic_weight", 0.60)),
+        tag_weight=float(best.get("tag_weight", 0.20)),
+        preference_weight=float(best.get("preference_weight", 0.20)),
+    )
 
 
 def _dedup_service(config: dict) -> DedupService:
@@ -207,6 +233,17 @@ def main() -> int:
     loop_parser.add_argument("prompt")
     loop_parser.add_argument("--threshold", type=float)
     loop_parser.add_argument("--timeout", type=float)
+
+    best_parser = sub.add_parser("best-of-n")
+    best_parser.add_argument("workflow")
+    best_parser.add_argument("output_folder")
+    best_parser.add_argument("prompt")
+    best_parser.add_argument("--count", type=int)
+    best_parser.add_argument("--top-k", type=int)
+    best_parser.add_argument("--required-tag", action="append", default=[])
+    best_parser.add_argument("--timeout", type=float)
+
+    sub.add_parser("feedback-stats")
 
     train_parser = sub.add_parser("train")
     train_parser.add_argument("dataset_config")
@@ -338,6 +375,7 @@ def main() -> int:
         launch_review_app(
             dataset_root=Path(config["paths"]["datasets"]),
             metadata_root=Path(config["paths"]["metadata"]),
+            feedback_database=Path(config["paths"]["feedback_database"]),
             host=args.host or str(ui.get("host", "127.0.0.1")),
             port=args.port or int(ui.get("port", 7860)),
         )
@@ -405,6 +443,46 @@ def main() -> int:
         print(f"new images evaluated: {len(records)}")
         print(f"passed: {passed}")
         print(f"manifest: {manifest}")
+        return 0
+
+    if args.command == "best-of-n":
+        image_config = config["image"]
+        best_config = image_config.get("best_of_n", {})
+        service = BestOfNService(
+            generator=ComfyUIAdapter(image_config["base_url"]),
+            ranking=_ranking_service(config),
+            evaluation_root=Path(config["paths"]["evaluation_outputs"]),
+            review_root=Path(config["paths"]["datasets"]) / "review",
+        )
+        ranked, manifest, review_folder = service.run(
+            workflow_path=Path(args.workflow),
+            output_folder=Path(args.output_folder),
+            prompt=args.prompt,
+            count=args.count or int(best_config.get("count", 16)),
+            top_k=args.top_k or int(best_config.get("top_k", 4)),
+            required_tags=args.required_tag,
+            timeout_seconds=(
+                args.timeout
+                if args.timeout is not None
+                else float(image_config.get("generation_timeout_seconds", 300))
+            ),
+            poll_seconds=float(image_config.get("generation_poll_seconds", 1)),
+            settle_seconds=float(image_config.get("generation_settle_seconds", 2)),
+        )
+        print(f"candidates: {len(ranked)}")
+        print(f"selected: {sum(1 for record in ranked if record['selected'])}")
+        print(f"manifest: {manifest}")
+        print(f"review_folder: {review_folder}")
+        for record in ranked[: min(10, len(ranked))]:
+            print(
+                f"#{record['rank']} {record['total_score']:.4f} "
+                f"{record['image_path']}"
+            )
+        return 0
+
+    if args.command == "feedback-stats":
+        stats = _feedback_store(config).stats()
+        print(json.dumps(stats, ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "train":
