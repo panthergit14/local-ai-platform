@@ -47,6 +47,7 @@
    - Gradio統合GUI
    - Generation Preset
    - category / purpose / tags
+   - Preset Bundle / Asset Set
    - Generation Queueによる複数Preset逐次実行
 
 ## 2. 基本方針
@@ -87,6 +88,9 @@ Workflow Template
 
 Generation Preset
   = use-case specific combination and overrides
+
+Preset Bundle / Asset Set
+  = reusable ordered list of presets
 
 Generation Queue
   = ordered execution of presets
@@ -177,7 +181,7 @@ LoRA training
 複数Presetをまとめて扱う場合:
 
 ```text
-Preset selection
+Preset selection / Asset Set expansion
   ↓
 Generation Queue
   ↓
@@ -237,6 +241,7 @@ data/
 ├── characters/
 ├── workflow_templates/
 ├── generation_presets/
+├── preset_bundles/
 ├── generation_queue.sqlite3
 ├── feedback.sqlite3
 ├── runs.sqlite3
