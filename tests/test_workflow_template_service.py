@@ -30,6 +30,10 @@ def _workflow(path: Path) -> None:
             "class_type": "CheckpointLoaderSimple",
             "inputs": {"ckpt_name": "base.safetensors"},
         },
+        "5": {
+            "class_type": "EmptyLatentImage",
+            "inputs": {"width": 512, "height": 512, "batch_size": 1},
+        },
         "8": {
             "class_type": "LoraLoader",
             "inputs": {
@@ -57,6 +61,8 @@ def test_workflow_template_detects_and_renders(tmp_path: Path) -> None:
     assert inspected["bindings"]["checkpoint_name"]["node_id"] == "4"
     assert inspected["bindings"]["sampler_name"]["node_id"] == "3"
     assert inspected["bindings"]["scheduler"]["node_id"] == "3"
+    assert inspected["bindings"]["width"]["node_id"] == "5"
+    assert inspected["bindings"]["height"]["node_id"] == "5"
 
     template = service.save(
         name="test",
@@ -74,6 +80,8 @@ def test_workflow_template_detects_and_renders(tmp_path: Path) -> None:
         checkpoint_name="new-base.safetensors",
         sampler_name="dpmpp_2m",
         scheduler="karras",
+        width=832,
+        height=1216,
     )
 
     assert rendered["6"]["inputs"]["text"] == "new positive"
@@ -83,3 +91,5 @@ def test_workflow_template_detects_and_renders(tmp_path: Path) -> None:
     assert rendered["4"]["inputs"]["ckpt_name"] == "new-base.safetensors"
     assert rendered["3"]["inputs"]["sampler_name"] == "dpmpp_2m"
     assert rendered["3"]["inputs"]["scheduler"] == "karras"
+    assert rendered["5"]["inputs"]["width"] == 832
+    assert rendered["5"]["inputs"]["height"] == 1216
