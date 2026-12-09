@@ -1082,6 +1082,95 @@ class GuiBackend:
             if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
         ]
 
+    def review_page(
+        self,
+        collection: str | None,
+        *,
+        query: str = "",
+        page: int = 1,
+        page_size: int = 50,
+    ) -> dict:
+        paths = self.review_images(collection)
+        normalized = query.strip().lower()
+        if normalized:
+            filtered = []
+            for image_path in paths:
+                path = Path(image_path)
+                caption_path = path.with_suffix(".txt")
+                caption = ""
+                if caption_path.exists():
+                    try:
+                        caption = caption_path.read_text(
+                            encoding="utf-8",
+                            errors="ignore",
+                        )
+                    except OSError:
+                        caption = ""
+                haystack = f"{path.name}\n{caption}".lower()
+                if normalized in haystack:
+                    filtered.append(image_path)
+            paths = filtered
+
+        size = max(1, min(int(page_size), 200))
+        total = len(paths)
+        page_count = max(1, (total + size - 1) // size)
+        current = max(1, min(int(page), page_count))
+        start = (current - 1) * size
+        end = start + size
+        return {
+            "paths": paths[start:end],
+            "total": total,
+            "page": current,
+            "page_size": size,
+            "page_count": page_count,
+        }
+
+    def bulk_approve_review(self, image_paths: list[str]) -> dict:
+        service = ManualReviewService(
+            gold_root=self.dataset_root / "gold",
+            rejected_root=self.dataset_root / "rejected",
+            metadata=self.metadata,
+            feedback=self.feedback,
+        )
+        succeeded = 0
+        errors = []
+        for image_path in image_paths:
+            try:
+                caption = self.review_caption(image_path)
+                service.approve(Path(image_path), caption)
+                succeeded += 1
+            except Exception as exc:
+                errors.append(f"{image_path}: {exc}")
+        return {
+            "requested": len(image_paths),
+            "succeeded": succeeded,
+            "failed": len(errors),
+            "errors": errors,
+        }
+
+    def bulk_reject_review(self, image_paths: list[str]) -> dict:
+        service = ManualReviewService(
+            gold_root=self.dataset_root / "gold",
+            rejected_root=self.dataset_root / "rejected",
+            metadata=self.metadata,
+            feedback=self.feedback,
+        )
+        succeeded = 0
+        errors = []
+        for image_path in image_paths:
+            try:
+                caption = self.review_caption(image_path)
+                service.reject(Path(image_path), caption)
+                succeeded += 1
+            except Exception as exc:
+                errors.append(f"{image_path}: {exc}")
+        return {
+            "requested": len(image_paths),
+            "succeeded": succeeded,
+            "failed": len(errors),
+            "errors": errors,
+        }
+
     def review_caption(self, image_path: str | None) -> str:
         if not image_path:
             return ""
