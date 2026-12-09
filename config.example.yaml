@@ -7,6 +7,8 @@ paths:
   sd_scripts: external/sd-scripts
   training_outputs: outputs/training
   rag_database: data/rag.sqlite3
+  runs_database: data/runs.sqlite3
+  evaluation_outputs: outputs/evaluations
 
 collector:
   provider: openverse
@@ -53,6 +55,14 @@ rag:
 image:
   provider: comfyui
   base_url: http://127.0.0.1:8188
+  evaluation_threshold: 0.60
+  generation_timeout_seconds: 300
+  generation_poll_seconds: 1
+  generation_settle_seconds: 2
+
+review_ui:
+  host: 127.0.0.1
+  port: 7860
 
 training:
   provider: sd-scripts
