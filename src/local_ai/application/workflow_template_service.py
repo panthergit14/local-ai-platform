@@ -15,6 +15,9 @@ BINDING_KEYS = (
     "lora_name",
     "lora_strength_model",
     "lora_strength_clip",
+    "checkpoint_name",
+    "sampler_name",
+    "scheduler",
 )
 
 
@@ -36,6 +39,16 @@ class WorkflowTemplateService:
             seed_value = inputs.get("seed")
             if not isinstance(seed_value, list) and "seed" in inputs:
                 bindings["seed"] = {"node_id": sampler_id, "input_name": "seed"}
+            if "sampler_name" in inputs:
+                bindings["sampler_name"] = {
+                    "node_id": sampler_id,
+                    "input_name": "sampler_name",
+                }
+            if "scheduler" in inputs:
+                bindings["scheduler"] = {
+                    "node_id": sampler_id,
+                    "input_name": "scheduler",
+                }
 
             for key, binding_name in (
                 ("positive", "positive_prompt"),
@@ -54,6 +67,15 @@ class WorkflowTemplateService:
                             "node_id": target_id,
                             "input_name": "text",
                         }
+
+        checkpoint = self._find_checkpoint_loader(workflow)
+        if checkpoint:
+            checkpoint_id, checkpoint_node = checkpoint
+            if "ckpt_name" in checkpoint_node.get("inputs", {}):
+                bindings["checkpoint_name"] = {
+                    "node_id": checkpoint_id,
+                    "input_name": "ckpt_name",
+                }
 
         lora = self._find_lora_loader(workflow)
         if lora:
@@ -108,6 +130,9 @@ class WorkflowTemplateService:
         lora_name: str = "",
         lora_strength_model: float | None = None,
         lora_strength_clip: float | None = None,
+        checkpoint_name: str = "",
+        sampler_name: str = "",
+        scheduler: str = "",
     ) -> dict:
         template = self.store.get(template_id)
         if template is None:
@@ -121,6 +146,9 @@ class WorkflowTemplateService:
             "lora_name": lora_name,
             "lora_strength_model": lora_strength_model,
             "lora_strength_clip": lora_strength_clip,
+            "checkpoint_name": checkpoint_name,
+            "sampler_name": sampler_name,
+            "scheduler": scheduler,
         }
 
         for key, value in values.items():
@@ -152,6 +180,9 @@ class WorkflowTemplateService:
         lora_name: str = "",
         lora_strength_model: float | None = None,
         lora_strength_clip: float | None = None,
+        checkpoint_name: str = "",
+        sampler_name: str = "",
+        scheduler: str = "",
     ) -> list[dict]:
         if count <= 0:
             raise ValueError("count must be positive.")
@@ -179,6 +210,9 @@ class WorkflowTemplateService:
                     lora_name=lora_name,
                     lora_strength_model=lora_strength_model,
                     lora_strength_clip=lora_strength_clip,
+                    checkpoint_name=checkpoint_name,
+                    sampler_name=sampler_name,
+                    scheduler=scheduler,
                 )
             )
         return workflows
@@ -203,6 +237,14 @@ class WorkflowTemplateService:
         for node_id, node in workflow.items():
             class_type = str(node.get("class_type", "")).lower()
             if "ksampler" in class_type:
+                return str(node_id), node
+        return None
+
+    @staticmethod
+    def _find_checkpoint_loader(workflow: dict):
+        for node_id, node in workflow.items():
+            normalized = str(node.get("class_type", "")).lower().replace("_", "")
+            if "checkpointloader" in normalized:
                 return str(node_id), node
         return None
 
