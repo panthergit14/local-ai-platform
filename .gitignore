@@ -31,3 +31,7 @@ datasets/metadata/*
 
 # User-specific workflows
 workflows/private/
+
+# Local RAG index / knowledge
+data/
+knowledge/
