@@ -97,31 +97,91 @@ def launch_main_app(
         refs = backend.add_character_references(character_id, files or [])
         return refs, f"Reference images: {len(refs)}"
 
-    def _binding_pair(bindings: dict, key: str) -> tuple[str, str]:
+    def _binding_pair(bindings: dict, key: str) -> tuple[str | None, str | None]:
         binding = bindings.get(key) or {}
-        return str(binding.get("node_id", "")), str(binding.get("input_name", ""))
+        node_id = str(binding.get("node_id", "")).strip() or None
+        input_name = str(binding.get("input_name", "")).strip() or None
+        return node_id, input_name
+
+    def _input_dropdown(
+        workflow_path: str,
+        node_id: str | None,
+        value: str | None = None,
+    ):
+        choices = backend.workflow_input_choices(workflow_path, node_id)
+        valid_values = {choice[1] for choice in choices}
+        selected = value if value in valid_values else None
+        return gr.Dropdown(choices=choices, value=selected)
+
+    def _binding_updates(
+        workflow_path: str,
+        node_choices,
+        bindings: dict,
+    ):
+        updates = []
+        valid_nodes = {choice[1] for choice in node_choices}
+        for key in _BINDING_KEYS:
+            node_id, input_name = _binding_pair(bindings, key)
+            selected_node = node_id if node_id in valid_nodes else None
+            updates.append(
+                gr.Dropdown(
+                    choices=node_choices,
+                    value=selected_node,
+                )
+            )
+            updates.append(
+                _input_dropdown(
+                    workflow_path,
+                    selected_node,
+                    input_name,
+                )
+            )
+        return updates
 
     def inspect_template(workflow_path: str):
-        bindings, summary = backend.inspect_workflow_template(workflow_path)
-        values: list[str] = []
-        for key in _BINDING_KEYS:
-            values.extend(_binding_pair(bindings, key))
-        return (*values, summary)
+        result = backend.inspect_workflow_template(workflow_path)
+        updates = _binding_updates(
+            workflow_path,
+            result["node_choices"],
+            result["bindings"],
+        )
+        status = result["warning"] or "Connected to ComfyUI /object_info."
+        return (*updates, result["summary"], status)
 
     def load_template(template_id: str | None):
         template = backend.get_workflow_template(template_id)
         if not template:
-            return ("", "", *("" for _ in range(12)), "")
-        bindings = template.get("bindings", {})
-        values: list[str] = []
-        for key in _BINDING_KEYS:
-            values.extend(_binding_pair(bindings, key))
+            empty = [
+                gr.Dropdown(choices=[], value=None)
+                for _ in range(12)
+            ]
+            return ("", "", *empty, "")
+        workflow_path = template.get("source_workflow", "")
+        result = backend.inspect_workflow_template(workflow_path)
+        updates = _binding_updates(
+            workflow_path,
+            result["node_choices"],
+            template.get("bindings", {}),
+        )
+        status = f"Loaded template: {template.get('name', '')}"
+        if result["warning"]:
+            status += f" | {result['warning']}"
         return (
             template.get("name", ""),
-            template.get("source_workflow", ""),
-            *values,
-            f"Loaded template: {template.get('name', '')}",
+            workflow_path,
+            *updates,
+            status,
         )
+
+    def update_binding_input(workflow_path: str, node_id: str | None):
+        return _input_dropdown(workflow_path, node_id)
+
+    def new_template():
+        empty = [
+            gr.Dropdown(choices=[], value=None)
+            for _ in range(12)
+        ]
+        return (None, "", "", *empty, "", "")
 
     def save_template(
         template_id,
@@ -371,33 +431,63 @@ def launch_main_app(
                     interactive=False,
                 )
 
-                gr.Markdown("### Bindings")
+                gr.Markdown(
+                    "### Bindings\n"
+                    "NodeとInputはComfyUI `/object_info` とWorkflowから候補化されます。"
+                )
                 with gr.Row():
-                    positive_node = gr.Textbox(label="Positive node ID")
-                    positive_input = gr.Textbox(label="Positive input", value="text")
+                    positive_node = gr.Dropdown(
+                        choices=[],
+                        label="Positive node",
+                    )
+                    positive_input = gr.Dropdown(
+                        choices=[],
+                        label="Positive input",
+                    )
                 with gr.Row():
-                    negative_node = gr.Textbox(label="Negative node ID")
-                    negative_input = gr.Textbox(label="Negative input", value="text")
+                    negative_node = gr.Dropdown(
+                        choices=[],
+                        label="Negative node",
+                    )
+                    negative_input = gr.Dropdown(
+                        choices=[],
+                        label="Negative input",
+                    )
                 with gr.Row():
-                    seed_node = gr.Textbox(label="Seed node ID")
-                    seed_input = gr.Textbox(label="Seed input", value="seed")
+                    seed_node = gr.Dropdown(
+                        choices=[],
+                        label="Seed node",
+                    )
+                    seed_input = gr.Dropdown(
+                        choices=[],
+                        label="Seed input",
+                    )
                 with gr.Row():
-                    lora_name_node = gr.Textbox(label="LoRA name node ID")
-                    lora_name_input = gr.Textbox(
+                    lora_name_node = gr.Dropdown(
+                        choices=[],
+                        label="LoRA name node",
+                    )
+                    lora_name_input = gr.Dropdown(
+                        choices=[],
                         label="LoRA name input",
-                        value="lora_name",
                     )
                 with gr.Row():
-                    lora_model_node = gr.Textbox(label="LoRA model strength node ID")
-                    lora_model_input = gr.Textbox(
+                    lora_model_node = gr.Dropdown(
+                        choices=[],
+                        label="LoRA model strength node",
+                    )
+                    lora_model_input = gr.Dropdown(
+                        choices=[],
                         label="LoRA model strength input",
-                        value="strength_model",
                     )
                 with gr.Row():
-                    lora_clip_node = gr.Textbox(label="LoRA CLIP strength node ID")
-                    lora_clip_input = gr.Textbox(
+                    lora_clip_node = gr.Dropdown(
+                        choices=[],
+                        label="LoRA CLIP strength node",
+                    )
+                    lora_clip_input = gr.Dropdown(
+                        choices=[],
                         label="LoRA CLIP strength input",
-                        value="strength_clip",
                     )
 
             with gr.Tab("Writer"):
@@ -645,8 +735,24 @@ def launch_main_app(
                 lora_clip_node,
                 lora_clip_input,
                 template_nodes,
+                template_status,
             ],
         )
+
+        for node_component, input_component in (
+            (positive_node, positive_input),
+            (negative_node, negative_input),
+            (seed_node, seed_input),
+            (lora_name_node, lora_name_input),
+            (lora_model_node, lora_model_input),
+            (lora_clip_node, lora_clip_input),
+        ):
+            node_component.change(
+                update_binding_input,
+                inputs=[template_workflow, node_component],
+                outputs=input_component,
+                queue=False,
+            )
         template_save.click(
             save_template,
             inputs=[
@@ -669,25 +775,7 @@ def launch_main_app(
             outputs=[template_edit, image_template, template_status],
         )
         template_new.click(
-            lambda: (
-                None,
-                "",
-                "",
-                "",
-                "text",
-                "",
-                "text",
-                "",
-                "seed",
-                "",
-                "lora_name",
-                "",
-                "strength_model",
-                "",
-                "strength_clip",
-                "",
-                "",
-            ),
+            new_template,
             outputs=[
                 template_edit,
                 template_name,
