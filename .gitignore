@@ -1,0 +1,33 @@
+.DS_Store
+.env
+config.yaml
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Large/local AI artifacts
+external/
+models/
+checkpoints/
+loras/
+outputs/
+ComfyUI/
+
+# Dataset content is local; keep only placeholders.
+datasets/raw/*
+!datasets/raw/.gitkeep
+datasets/review/*
+!datasets/review/.gitkeep
+datasets/gold/*
+!datasets/gold/.gitkeep
+datasets/rejected/*
+!datasets/rejected/.gitkeep
+datasets/metadata/*
+!datasets/metadata/.gitkeep
+
+# User-specific workflows
+workflows/private/
