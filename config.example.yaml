@@ -8,6 +8,7 @@ paths:
   training_outputs: outputs/training
   rag_database: data/rag.sqlite3
   runs_database: data/runs.sqlite3
+  feedback_database: data/feedback.sqlite3
   evaluation_outputs: outputs/evaluations
 
 collector:
@@ -59,6 +60,12 @@ image:
   generation_timeout_seconds: 300
   generation_poll_seconds: 1
   generation_settle_seconds: 2
+  best_of_n:
+    count: 16
+    top_k: 4
+    semantic_weight: 0.60
+    tag_weight: 0.20
+    preference_weight: 0.20
 
 review_ui:
   host: 127.0.0.1
