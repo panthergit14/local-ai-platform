@@ -57,3 +57,13 @@ def test_schema_service_falls_back_when_comfyui_is_offline(tmp_path: Path) -> No
         ("custom_value · UNKNOWN", "custom_value")
     ]
     assert "/object_info unavailable" in result["warning"]
+
+
+def test_combo_options_support_legacy_and_explicit_formats() -> None:
+    service = ComfyUIWorkflowSchemaService(FakeComfyUI())
+
+    legacy = [["euler", "dpmpp_2m"]]
+    explicit = ["COMBO", {"options": ["normal", "karras"]}]
+
+    assert service._combo_options_from_spec(legacy) == ["euler", "dpmpp_2m"]
+    assert service._combo_options_from_spec(explicit) == ["normal", "karras"]
