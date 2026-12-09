@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import asdict
-from datetime import datetime, timezone
-from pathlib import Path
-from urllib.parse import urlparse
 import hashlib
 import json
 import mimetypes
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 
@@ -18,6 +18,7 @@ from local_ai.infrastructure.image_utils import (
     perceptual_hash,
     verify_image,
 )
+from local_ai.infrastructure.metadata_store import MetadataStore
 
 
 def safe_slug(value: str, max_length: int = 80) -> str:
@@ -82,21 +83,29 @@ class CollectService:
                     if width < min_width or height < min_height:
                         candidate.status = CollectionStatus.REJECTED
                         candidate.rejection_reason = "minimum_resolution"
-                        candidate.local_path.unlink(missing_ok=True)
+                        target = move_unique(
+                            candidate.local_path,
+                            self.dataset_root / "rejected" / "resolution",
+                        )
+                        candidate.local_path = target
                         failed += 1
                     else:
                         candidate.status = CollectionStatus.RAW
                         accepted += 1
-                except Exception as exc:
+                except (OSError, requests.RequestException, ValueError) as exc:
                     candidate.status = CollectionStatus.FAILED
                     candidate.rejection_reason = str(exc)
                     failed += 1
-                    if candidate.local_path:
-                        candidate.local_path.unlink(missing_ok=True)
+                    if candidate.local_path and candidate.local_path.exists():
+                        target = move_unique(
+                            candidate.local_path,
+                            self.dataset_root / "rejected" / "failed",
+                        )
+                        candidate.local_path = target
 
                 row = asdict(candidate)
                 row["schema_version"] = 1
-                row["collected_at"] = datetime.now(timezone.utc).isoformat()
+                row["collected_at"] = datetime.now(UTC).isoformat()
                 if candidate.local_path:
                     row["local_path"] = str(candidate.local_path)
                 row["status"] = str(candidate.status)
@@ -124,11 +133,17 @@ class CollectService:
 
 
 class DedupService:
-    """Move perceptual duplicates to the rejected dataset."""
+    """Move perceptual duplicates to the rejected dataset and sync metadata."""
 
-    def __init__(self, rejected_dir: Path, threshold: int) -> None:
+    def __init__(
+        self,
+        rejected_dir: Path,
+        threshold: int,
+        metadata: MetadataStore | None = None,
+    ) -> None:
         self.rejected_dir = rejected_dir
         self.threshold = threshold
+        self.metadata = metadata
 
     def run(self, folder: Path) -> tuple[int, int]:
         known: list[tuple[object, Path]] = []
@@ -151,11 +166,27 @@ class DedupService:
                 if duplicate is None:
                     known.append((current_hash, path))
                     kept += 1
-                else:
-                    move_unique(path, self.rejected_dir)
-                    rejected += 1
-            except Exception:
-                move_unique(path, self.rejected_dir)
+                    continue
+
+                target = move_unique(path, self.rejected_dir)
+                if self.metadata:
+                    self.metadata.update(
+                        path,
+                        new_path=target,
+                        status="rejected",
+                        rejection_reason="duplicate",
+                        duplicate_of=str(duplicate),
+                    )
+                rejected += 1
+            except (OSError, ValueError):
+                target = move_unique(path, self.rejected_dir)
+                if self.metadata:
+                    self.metadata.update(
+                        path,
+                        new_path=target,
+                        status="rejected",
+                        rejection_reason="invalid_image",
+                    )
                 rejected += 1
 
         return kept, rejected
