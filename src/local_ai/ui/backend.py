@@ -149,7 +149,7 @@ class GuiBackend:
         self,
         prompt: str,
         character_id: str | None = None,
-        use_rag: bool = false,
+        use_rag: bool = False,
         top_k: int = 5,
     ) -> str:
         character = self.get_character(character_id)
