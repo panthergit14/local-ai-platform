@@ -526,6 +526,7 @@ def launch_main_app(
 
     initial_characters = character_choices()
     initial_templates = template_choices()
+    initial_presets = preset_choices()
 
     with gr.Blocks(title="Local AI Platform") as app:
         gr.Markdown(
@@ -712,6 +713,24 @@ def launch_main_app(
                         choices=[],
                         label="Scheduler input",
                     )
+                with gr.Row():
+                    width_node = gr.Dropdown(
+                        choices=[],
+                        label="Width node",
+                    )
+                    width_input = gr.Dropdown(
+                        choices=[],
+                        label="Width input",
+                    )
+                with gr.Row():
+                    height_node = gr.Dropdown(
+                        choices=[],
+                        label="Height node",
+                    )
+                    height_input = gr.Dropdown(
+                        choices=[],
+                        label="Height input",
+                    )
 
             with gr.Tab("Writer"):
                 writer_character = gr.Dropdown(
@@ -727,6 +746,22 @@ def launch_main_app(
                 writer_output = gr.Textbox(label="Generated text", lines=20)
 
             with gr.Tab("Image Generation"):
+                gr.Markdown("### Generation Preset")
+                with gr.Row():
+                    image_preset = gr.Dropdown(
+                        choices=initial_presets,
+                        value=None,
+                        label="Preset",
+                    )
+                    image_preset_name = gr.Textbox(label="Preset name")
+                    image_preset_status = gr.Textbox(
+                        label="Preset status",
+                        interactive=False,
+                    )
+                with gr.Row():
+                    image_preset_save_new = gr.Button("Save as new")
+                    image_preset_update = gr.Button("Update selected")
+
                 image_template = gr.Dropdown(
                     choices=initial_templates,
                     value=None,
@@ -766,6 +801,17 @@ def launch_main_app(
                         allow_custom_value=True,
                     )
                 with gr.Row():
+                    image_width = gr.Number(
+                        label="Width",
+                        value=1024,
+                        precision=0,
+                    )
+                    image_height = gr.Number(
+                        label="Height",
+                        value=1024,
+                        precision=0,
+                    )
+                with gr.Row():
                     image_seed_strategy = gr.Dropdown(
                         choices=["random", "increment", "fixed"],
                         value="random",
@@ -790,6 +836,24 @@ def launch_main_app(
                         label="Top-k to Review",
                         value=4,
                         precision=0,
+                    )
+                gr.Markdown("### Ranking weights")
+                with gr.Row():
+                    image_semantic_weight = gr.Number(
+                        label="Semantic",
+                        value=0.50,
+                    )
+                    image_tag_weight = gr.Number(
+                        label="Tags",
+                        value=0.15,
+                    )
+                    image_preference_weight = gr.Number(
+                        label="Preference",
+                        value=0.15,
+                    )
+                    image_identity_weight = gr.Number(
+                        label="Identity",
+                        value=0.20,
                     )
                 with gr.Row():
                     image_submit = gr.Button("Generate once")
