@@ -464,7 +464,7 @@ Phase 2 CLIでは学習キャプション向けにgeneral + characterを主に�
 
 ## 21. VLM Caption
 
-Transformersのimage-to-text pipelineを利用するAdapterを用意する。
+TransformersのAutoProcessor + AutoModelForImageTextToTextを利用するAdapterを用意する。
 
 モデル名はconfig指定。
 
