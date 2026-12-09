@@ -11,6 +11,8 @@ Gradio Blocks/Tabsを利用する。
 - Workflow Templates
 - Writer
 - Image Generation
+- Asset Sets
+- Generation Queue
 - Image Collection
 - Text Collection
 - Dataset / Review
@@ -55,6 +57,20 @@ Presetを選ぶとImage Generationの各項目へ展開する。
 
 GUIではcategory/purpose/tagで候補を絞れる構造とする。
 
-## 5. 次の責務
+## 5. Asset Set連携
 
-複数Presetの順次実行は `07_generation_queue.md` に定義する。
+Presetの順序付き再利用は `09_asset_sets.md` に定義する。
+
+GUIではAsset Setsタブから:
+
+- Bundle作成/更新
+- Preset追加
+- Move Up / Move Down
+- Remove
+- Add Asset Set to Queue
+
+を操作する。
+
+## 6. Queue責務
+
+複数Presetの実行状態管理は `07_generation_queue.md` に定義する。
