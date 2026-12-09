@@ -1292,3 +1292,225 @@ collected_at: ...
 - GUIからTrainingを開始できる
 - CLIは引き続き利用可能
 - CIが成功する
+
+
+---
+
+# Phase 6 詳細設計: ComfyUI Workflow Template Injection
+
+## 53. 目的
+
+ComfyUI API Workflow JSONを毎回手編集せず、GUIからCharacter Profileと生成条件を選択するだけで
+positive prompt / negative prompt / seed / LoRAを実行用Workflowへ注入できるようにする。
+
+ComfyUIのAPI形式は、数値node IDをキーとし、各nodeが `class_type` と `inputs` を持つ実行グラフである。
+テンプレート機構は元Workflowを破壊せず、実行前のdeep copyに対して指定inputだけを書き換える。
+
+## 54. WorkflowTemplate
+
+保存先:
+
+```text
+data/workflow_templates/<template_id>/
+  template.json
+  workflow_api.json
+```
+
+### Template fields
+
+```text
+template_id
+name
+source_workflow
+bindings:
+  positive_prompt:
+    node_id
+    input_name
+  negative_prompt:
+    node_id
+    input_name
+  seed:
+    node_id
+    input_name
+  lora_name:
+    node_id
+    input_name
+  lora_strength_model:
+    node_id
+    input_name
+  lora_strength_clip:
+    node_id
+    input_name
+created_at
+updated_at
+```
+
+bindingsは空欄を許可する。
+Character ProfileにLoRAがない場合、LoRA bindingが存在しても値は変更しない。
+
+## 55. 自動検出
+
+標準的なWorkflowについて以下を自動検出する。
+
+### Positive / Negative
+
+`class_type == KSampler` または名前に `KSampler` を含むnodeを探す。
+
+```text
+KSampler.inputs.positive = [positive_node_id, output_index]
+KSampler.inputs.negative = [negative_node_id, output_index]
+```
+
+参照先nodeの `inputs.text` が存在する場合:
+
+- positive_prompt -> positive node / text
+- negative_prompt -> negative node / text
+
+### Seed
+
+KSamplerの `inputs.seed` がliteralの場合:
+
+- seed -> KSampler / seed
+
+### LoRA
+
+`class_type` に `LoraLoader` / `LoRALoader` 相当を含むnodeを探し、存在するinputをbinding候補にする。
+
+- lora_name
+- strength_model
+- strength_clip
+
+Custom nodeではinput名が異なる場合があるため、GUIからnode ID / input nameを上書き可能とする。
+
+## 56. Character Profile LoRA fields
+
+Character Profileへ以下を追加する。
+
+```text
+lora_name
+lora_strength_model
+lora_strength_clip
+```
+
+LoRAを使用しないキャラクターは空欄。
+
+## 57. Prompt Composition
+
+実行時positive prompt:
+
+```text
+GUI prompt
++ CharacterProfile.generation_prompt
+```
+
+negative prompt:
+
+```text
+GUI negative prompt
++ CharacterProfile.negative_prompt
+```
+
+空文字は除外し、カンマ区切りで結合する。
+
+## 58. Seed Strategy
+
+GUI:
+
+- Random
+- Fixed
+- Increment
+
+### Random
+
+candidateごとに64bit範囲内のrandom seedを生成。
+
+### Fixed
+
+全候補で指定seedを使う。
+再現性検証向け。
+
+### Increment
+
+base seed + candidate index。
+
+Best-of-N既定値はRandom。
+
+## 59. Workflow Rendering
+
+```text
+stored API workflow
+ -> deep copy
+ -> inject positive prompt
+ -> inject negative prompt
+ -> inject seed
+ -> inject LoRA
+ -> validate bound node/input
+ -> ComfyUI POST /prompt
+```
+
+元の `workflow_api.json` は変更しない。
+
+binding先が存在しない場合は実行前に明示エラーとし、無言で無視しない。
+
+## 60. GUI
+
+Image Generation tabを以下へ変更する。
+
+- Workflow Template dropdown
+- Create/Edit Template section
+- API Workflow JSON upload/path
+- Analyze / Auto Detect
+- detected node summary
+- positive node/input
+- negative node/input
+- seed node/input
+- LoRA node/input
+- Save Template
+
+生成部分:
+
+- Character
+- Template
+- additional positive prompt
+- additional negative prompt
+- seed strategy
+- seed
+- single generation
+- Best-of-N
+
+これにより日常運用ではWorkflow JSON path入力を不要にする。
+
+## 61. Best-of-N連携
+
+BestOfNServiceへ `run_workflows(workflows: list[dict], ...)` を追加する。
+
+WorkflowTemplateServiceがcandidate数分のrendered workflowを作成し、
+BestOfNServiceはそれぞれを順番にComfyUIへ送信する。
+
+## 62. CLI互換
+
+既存の `image` / `best-of-n <workflow_path>` は残す。
+
+追加:
+
+```text
+local-ai workflow-template-list
+local-ai workflow-template-inspect <workflow.json>
+local-ai workflow-template-render <template_id> ...
+```
+
+GUIを主経路とし、CLIは検証・自動化用。
+
+## 63. Phase 6 Acceptance Criteria
+
+- API Workflowから標準prompt/negative/seed/LoRA nodeを自動検出できる
+- GUIからbindingを保存できる
+- Character ProfileへLoRA設定を保存できる
+- 元Workflowを変更せずrenderできる
+- positive/negativeをCharacter Profileから注入できる
+- seed strategyで候補ごとにseedを変更できる
+- LoRA名とstrengthを注入できる
+- Best-of-Nがrender済みworkflow群を利用できる
+- Character未指定でもテンプレート生成できる
+- 既存CLI workflow path方式も維持される
+- CIが成功する
