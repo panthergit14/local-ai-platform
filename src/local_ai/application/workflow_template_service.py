@@ -18,6 +18,8 @@ BINDING_KEYS = (
     "checkpoint_name",
     "sampler_name",
     "scheduler",
+    "width",
+    "height",
 )
 
 
@@ -67,6 +69,21 @@ class WorkflowTemplateService:
                             "node_id": target_id,
                             "input_name": "text",
                         }
+
+        latent = self._find_resolution_node(workflow)
+        if latent:
+            latent_id, latent_node = latent
+            latent_inputs = latent_node.get("inputs", {})
+            if "width" in latent_inputs:
+                bindings["width"] = {
+                    "node_id": latent_id,
+                    "input_name": "width",
+                }
+            if "height" in latent_inputs:
+                bindings["height"] = {
+                    "node_id": latent_id,
+                    "input_name": "height",
+                }
 
         checkpoint = self._find_checkpoint_loader(workflow)
         if checkpoint:
@@ -133,6 +150,8 @@ class WorkflowTemplateService:
         checkpoint_name: str = "",
         sampler_name: str = "",
         scheduler: str = "",
+        width: int | None = None,
+        height: int | None = None,
     ) -> dict:
         template = self.store.get(template_id)
         if template is None:
@@ -149,6 +168,8 @@ class WorkflowTemplateService:
             "checkpoint_name": checkpoint_name,
             "sampler_name": sampler_name,
             "scheduler": scheduler,
+            "width": width,
+            "height": height,
         }
 
         for key, value in values.items():
@@ -183,6 +204,8 @@ class WorkflowTemplateService:
         checkpoint_name: str = "",
         sampler_name: str = "",
         scheduler: str = "",
+        width: int | None = None,
+        height: int | None = None,
     ) -> list[dict]:
         if count <= 0:
             raise ValueError("count must be positive.")
@@ -213,6 +236,8 @@ class WorkflowTemplateService:
                     checkpoint_name=checkpoint_name,
                     sampler_name=sampler_name,
                     scheduler=scheduler,
+                    width=width,
+                    height=height,
                 )
             )
         return workflows
@@ -237,6 +262,15 @@ class WorkflowTemplateService:
         for node_id, node in workflow.items():
             class_type = str(node.get("class_type", "")).lower()
             if "ksampler" in class_type:
+                return str(node_id), node
+        return None
+
+    @staticmethod
+    def _find_resolution_node(workflow: dict):
+        for node_id, node in workflow.items():
+            class_type = str(node.get("class_type", "")).lower()
+            inputs = node.get("inputs", {})
+            if "latent" in class_type and "width" in inputs and "height" in inputs:
                 return str(node_id), node
         return None
 
