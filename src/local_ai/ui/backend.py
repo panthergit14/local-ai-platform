@@ -26,6 +26,7 @@ from local_ai.application.rag_service import RagService
 from local_ai.application.ranking_service import CompositeRankingService
 from local_ai.application.text_collection_service import TextCollectionService
 from local_ai.application.training_service import TrainingService
+from local_ai.application.workflow_template_service import WorkflowTemplateService
 from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.character_store import CharacterProfileStore
 from local_ai.infrastructure.feedback_store import FeedbackStore
@@ -33,6 +34,7 @@ from local_ai.infrastructure.image_utils import IMAGE_SUFFIXES
 from local_ai.infrastructure.metadata_store import MetadataStore
 from local_ai.infrastructure.run_registry import TrainingRunRegistry
 from local_ai.infrastructure.sqlite_vector_store import SQLiteVectorStore
+from local_ai.infrastructure.workflow_template_store import WorkflowTemplateStore
 
 
 class GuiBackend:
@@ -46,6 +48,9 @@ class GuiBackend:
         self.characters = CharacterProfileStore(Path(paths["characters"]))
         self.feedback = FeedbackStore(Path(paths["feedback_database"]))
         self.runs = TrainingRunRegistry(Path(paths["runs_database"]))
+        self.workflow_templates = WorkflowTemplateStore(
+            Path(paths["workflow_templates"])
+        )
 
         self._clip: OpenCLIPSemanticFilter | None = None
         self._tagger: WDTaggerAdapter | None = None
@@ -109,6 +114,36 @@ class GuiBackend:
             f"{feedback.get('approved', 0)}/{feedback.get('rejected', 0)}"
         )
 
+    def workflow_template_choices(self) -> list[tuple[str, str]]:
+        return [
+            (template["name"], template["template_id"])
+            for template in self.workflow_templates.list()
+        ]
+
+    def inspect_workflow_template(self, workflow_path: str) -> tuple[dict, str]:
+        service = WorkflowTemplateService(self.workflow_templates)
+        result = service.inspect(Path(workflow_path))
+        lines = [
+            f"{node['node_id']}: {node['class_type']} "
+            f"inputs={', '.join(node['inputs'])}"
+            for node in result["nodes"]
+        ]
+        return result["bindings"], "\n".join(lines)
+
+    def save_workflow_template(
+        self,
+        template_id: str | None,
+        name: str,
+        workflow_path: str,
+        bindings: dict,
+    ) -> dict:
+        return WorkflowTemplateService(self.workflow_templates).save(
+            name=name,
+            workflow_path=Path(workflow_path),
+            bindings=bindings,
+            template_id=template_id or None,
+        )
+
     def character_choices(self) -> list[tuple[str, str]]:
         return [
             (profile["name"], profile["character_id"])
@@ -128,6 +163,9 @@ class GuiBackend:
         generation_prompt: str,
         negative_prompt: str,
         notes: str,
+        lora_name: str = "",
+        lora_strength_model: float = 1.0,
+        lora_strength_clip: float = 1.0,
     ) -> dict:
         return self.characters.upsert(
             character_id=character_id or None,
@@ -136,6 +174,9 @@ class GuiBackend:
             generation_prompt=generation_prompt,
             negative_prompt=negative_prompt,
             notes=notes,
+            lora_name=lora_name,
+            lora_strength_model=lora_strength_model,
+            lora_strength_clip=lora_strength_clip,
         )
 
     def add_character_references(
@@ -262,11 +303,170 @@ class GuiBackend:
             self.rag_service().index(Path(self.config["paths"]["collected_text"]))
         return "\n".join(str(path) for path in paths)
 
+    @staticmethod
+    def _combine_prompt(base: str, extra: str) -> str:
+        parts = [part.strip() for part in (base, extra) if part and part.strip()]
+        return ", ".join(parts)
+
+    def render_workflow_template(
+        self,
+        template_id: str,
+        character_id: str | None,
+        positive_prompt: str,
+        negative_prompt: str,
+        seed_strategy: str,
+        seed: int | None,
+        count: int = 1,
+    ) -> list[dict]:
+        character = self.get_character(character_id)
+        character_positive = character.get("generation_prompt", "") if character else ""
+        character_negative = character.get("negative_prompt", "") if character else ""
+        lora_name = character.get("lora_name", "") if character else ""
+        lora_strength_model = (
+            float(character.get("lora_strength_model", 1.0))
+            if character else None
+        )
+        lora_strength_clip = (
+            float(character.get("lora_strength_clip", 1.0))
+            if character else None
+        )
+        return WorkflowTemplateService(self.workflow_templates).render_many(
+            template_id,
+            count=count,
+            positive_prompt=self._combine_prompt(
+                character_positive,
+                positive_prompt,
+            ),
+            negative_prompt=self._combine_prompt(
+                character_negative,
+                negative_prompt,
+            ),
+            seed_strategy=seed_strategy,
+            seed=seed,
+            lora_name=lora_name,
+            lora_strength_model=lora_strength_model,
+            lora_strength_clip=lora_strength_clip,
+        )
+
+    def submit_template(
+        self,
+        template_id: str,
+        character_id: str | None,
+        positive_prompt: str,
+        negative_prompt: str,
+        seed_strategy: str,
+        seed: int | None,
+    ) -> str:
+        workflow = self.render_workflow_template(
+            template_id,
+            character_id,
+            positive_prompt,
+            negative_prompt,
+            seed_strategy,
+            seed,
+            count=1,
+        )[0]
+        result = ComfyUIAdapter(self.config["image"]["base_url"]).submit(workflow)
+        return str(result)
+
     def submit_workflow(self, workflow_path: str) -> str:
         result = ImageService(
             ComfyUIAdapter(self.config["image"]["base_url"])
         ).submit_file(Path(workflow_path))
         return str(result)
+
+    def best_of_n_template(
+        self,
+        template_id: str,
+        output_folder: str,
+        positive_prompt: str,
+        negative_prompt: str,
+        character_id: str | None,
+        count: int,
+        top_k: int,
+        required_tags_text: str,
+        seed_strategy: str,
+        seed: int | None,
+    ) -> tuple[str, list[str]]:
+        workflows = self.render_workflow_template(
+            template_id,
+            character_id,
+            positive_prompt,
+            negative_prompt,
+            seed_strategy,
+            seed,
+            count=count,
+        )
+        best_cfg = self.config["image"].get("best_of_n", {})
+        clip = self.clip()
+        character = self.get_character(character_id)
+        identity = None
+        ranking_prompt = positive_prompt
+        if character:
+            references = [
+                Path(path)
+                for path in character.get("reference_images", [])
+            ]
+            identity = CharacterIdentityService(clip, references)
+            ranking_prompt = self._combine_prompt(
+                character.get("generation_prompt", ""),
+                positive_prompt,
+            )
+
+        ranking = CompositeRankingService(
+            semantic=clip,
+            tagger=self.tagger(),
+            preference=PreferenceService(clip, self.feedback),
+            identity=identity,
+            semantic_weight=float(best_cfg.get("semantic_weight", 0.50)),
+            tag_weight=float(best_cfg.get("tag_weight", 0.15)),
+            preference_weight=float(best_cfg.get("preference_weight", 0.15)),
+            identity_weight=float(best_cfg.get("identity_weight", 0.20)),
+        )
+        service = BestOfNService(
+            generator=ComfyUIAdapter(self.config["image"]["base_url"]),
+            ranking=ranking,
+            evaluation_root=Path(self.config["paths"]["evaluation_outputs"]),
+            review_root=self.dataset_root / "review",
+        )
+        required_tags = [
+            item.strip()
+            for item in required_tags_text.replace("\n", ",").split(",")
+            if item.strip()
+        ]
+        ranked, manifest, review_folder = service.run_workflows(
+            workflows,
+            output_folder=Path(output_folder),
+            prompt=ranking_prompt,
+            top_k=int(top_k),
+            required_tags=required_tags,
+            timeout_seconds=float(
+                self.config["image"].get("generation_timeout_seconds", 300)
+            ),
+            poll_seconds=float(
+                self.config["image"].get("generation_poll_seconds", 1)
+            ),
+            settle_seconds=float(
+                self.config["image"].get("generation_settle_seconds", 2)
+            ),
+        )
+        summary = "\n".join(
+            (
+                f"#{item['rank']} total={item['total_score']:.4f} "
+                f"identity={item['identity_score']:.4f} "
+                f"semantic={item['semantic_score']:.4f} "
+                f"tags={item['tag_score']:.4f} "
+                f"preference={item['preference_score']:.4f}"
+            )
+            for item in ranked
+        )
+        summary += f"\nmanifest={manifest}\nreview={review_folder}"
+        selected = [
+            item["review_path"]
+            for item in ranked
+            if item.get("selected") and item.get("review_path")
+        ]
+        return summary, selected
 
     def best_of_n(
         self,
