@@ -48,6 +48,11 @@
    - CI
    - docs update policy
 
+9. [Preset Bundle / Asset Set](design/09_asset_sets.md)
+   - ordered preset bundles
+   - reusable asset sets
+   - queue expansion
+
 ## 更新ルール
 
 今後はPhase番号を増やして本ファイルへ長文追記しない。
