@@ -23,6 +23,7 @@
 - [06 GUI / Generation Presets](design/06_gui_presets.md)
 - [07 Generation Queue](design/07_generation_queue.md)
 - [08 Config / CLI / Testing](design/08_config_cli_testing.md)
+- [09 Preset Bundle / Asset Set](design/09_asset_sets.md)
 
 ## ADR
 
