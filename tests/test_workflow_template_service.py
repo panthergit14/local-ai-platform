@@ -11,6 +11,8 @@ def _workflow(path: Path) -> None:
             "class_type": "KSampler",
             "inputs": {
                 "seed": 1,
+                "sampler_name": "euler",
+                "scheduler": "normal",
                 "positive": ["6", 0],
                 "negative": ["7", 0],
                 "model": ["8", 0],
