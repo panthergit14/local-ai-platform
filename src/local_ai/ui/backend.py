@@ -744,7 +744,7 @@ class GuiBackend:
         ).submit_file(Path(workflow_path))
         return str(result)
 
-    def best_of_n_template(
+    def _run_best_of_n_template(
         self,
         template_id: str,
         output_folder: str,
@@ -765,7 +765,7 @@ class GuiBackend:
         tag_weight: float | None = None,
         preference_weight: float | None = None,
         identity_weight: float | None = None,
-    ) -> tuple[str, list[str]]:
+    ) -> tuple[list[dict], Path, Path]:
         workflows = self.render_workflow_template(
             template_id=template_id,
             character_id=character_id,
@@ -829,7 +829,7 @@ class GuiBackend:
             for item in required_tags_text.replace("\n", ",").split(",")
             if item.strip()
         ]
-        ranked, manifest, review_folder = service.run_workflows(
+        return service.run_workflows(
             workflows,
             output_folder=Path(output_folder),
             prompt=ranking_prompt,
@@ -845,6 +845,13 @@ class GuiBackend:
                 self.config["image"].get("generation_settle_seconds", 2)
             ),
         )
+
+    @staticmethod
+    def _best_of_n_summary(
+        ranked: list[dict],
+        manifest: Path,
+        review_folder: Path,
+    ) -> str:
         summary = "\n".join(
             (
                 f"#{item['rank']} total={item['total_score']:.4f} "
@@ -855,13 +862,123 @@ class GuiBackend:
             )
             for item in ranked
         )
-        summary += f"\nmanifest={manifest}\nreview={review_folder}"
+        return summary + f"\nmanifest={manifest}\nreview={review_folder}"
+
+    def best_of_n_template(
+        self,
+        template_id: str,
+        output_folder: str,
+        positive_prompt: str,
+        negative_prompt: str,
+        character_id: str | None,
+        count: int,
+        top_k: int,
+        required_tags_text: str,
+        seed_strategy: str,
+        seed: int | None,
+        checkpoint_name: str = "",
+        sampler_name: str = "",
+        scheduler: str = "",
+        width: int | None = None,
+        height: int | None = None,
+        semantic_weight: float | None = None,
+        tag_weight: float | None = None,
+        preference_weight: float | None = None,
+        identity_weight: float | None = None,
+    ) -> tuple[str, list[str]]:
+        ranked, manifest, review_folder = self._run_best_of_n_template(
+            template_id=template_id,
+            output_folder=output_folder,
+            positive_prompt=positive_prompt,
+            negative_prompt=negative_prompt,
+            character_id=character_id,
+            count=count,
+            top_k=top_k,
+            required_tags_text=required_tags_text,
+            seed_strategy=seed_strategy,
+            seed=seed,
+            checkpoint_name=checkpoint_name,
+            sampler_name=sampler_name,
+            scheduler=scheduler,
+            width=width,
+            height=height,
+            semantic_weight=semantic_weight,
+            tag_weight=tag_weight,
+            preference_weight=preference_weight,
+            identity_weight=identity_weight,
+        )
+        summary = self._best_of_n_summary(ranked, manifest, review_folder)
         selected = [
             item["review_path"]
             for item in ranked
             if item.get("selected") and item.get("review_path")
         ]
         return summary, selected
+
+    def best_of_n_workspace(
+        self,
+        template_id: str,
+        output_folder: str,
+        positive_prompt: str,
+        negative_prompt: str,
+        character_id: str | None,
+        count: int,
+        top_k: int,
+        required_tags_text: str,
+        seed_strategy: str,
+        seed: int | None,
+        checkpoint_name: str = "",
+        sampler_name: str = "",
+        scheduler: str = "",
+        width: int | None = None,
+        height: int | None = None,
+        semantic_weight: float | None = None,
+        tag_weight: float | None = None,
+        preference_weight: float | None = None,
+        identity_weight: float | None = None,
+    ) -> tuple[str, list[tuple[str, str]], list[list], list[dict]]:
+        ranked, manifest, review_folder = self._run_best_of_n_template(
+            template_id=template_id,
+            output_folder=output_folder,
+            positive_prompt=positive_prompt,
+            negative_prompt=negative_prompt,
+            character_id=character_id,
+            count=count,
+            top_k=top_k,
+            required_tags_text=required_tags_text,
+            seed_strategy=seed_strategy,
+            seed=seed,
+            checkpoint_name=checkpoint_name,
+            sampler_name=sampler_name,
+            scheduler=scheduler,
+            width=width,
+            height=height,
+            semantic_weight=semantic_weight,
+            tag_weight=tag_weight,
+            preference_weight=preference_weight,
+            identity_weight=identity_weight,
+        )
+        summary = self._best_of_n_summary(ranked, manifest, review_folder)
+        gallery = []
+        rows = []
+        for item in ranked:
+            marker = " [REVIEW]" if item.get("selected") else ""
+            caption = (
+                f"#{item['rank']} total={item['total_score']:.3f}{marker}"
+            )
+            gallery.append((item["image_path"], caption))
+            rows.append(
+                [
+                    int(item["rank"]),
+                    round(float(item["total_score"]), 4),
+                    round(float(item["semantic_score"]), 4),
+                    round(float(item["tag_score"]), 4),
+                    round(float(item["preference_score"]), 4),
+                    round(float(item["identity_score"]), 4),
+                    "yes" if item.get("selected") else "",
+                ]
+            )
+        return summary, gallery, rows, ranked
 
     def best_of_n(
         self,
