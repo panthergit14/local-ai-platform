@@ -1660,3 +1660,188 @@ Custom Nodeに対して型だけでbindingを勝手に確定しない。
 - binding保存形式はPhase 6互換
 - 既存テンプレートを読み込める
 - CIが成功する
+
+
+---
+
+# Phase 8 詳細設計: COMBO Asset / Sampler Catalog
+
+## 72. 目的
+
+ComfyUI `/object_info` が返すCOMBO候補を利用し、以下を文字入力から実在候補Dropdownへ変更する。
+
+- Character ProfileのLoRA
+- Workflow Templateのcheckpoint binding
+- Workflow Templateのsampler binding
+- Workflow Templateのscheduler binding
+- Image Generationのcheckpoint override
+- Image Generationのsampler override
+- Image Generationのscheduler override
+
+## 73. COMBO形式
+
+ComfyUI node metadataのinput specは複数形式を取り得るため、両方を扱う。
+
+### Legacy COMBO
+
+```json
+[
+  ["model-a.safetensors", "model-b.safetensors"]
+]
+```
+
+### Explicit COMBO
+
+```json
+[
+  "COMBO",
+  {
+    "options": ["model-a.safetensors", "model-b.safetensors"]
+  }
+]
+```
+
+Schema Serviceはどちらも
+
+```python
+list[str]
+```
+
+へ正規化する。
+
+## 74. Binding追加
+
+WorkflowTemplateのsemantic bindingへ以下を追加する。
+
+- checkpoint_name
+- sampler_name
+- scheduler
+
+標準自動検出:
+
+### Checkpoint
+
+`class_type` に `CheckpointLoader` を含むnodeを探し、
+`ckpt_name` が存在すれば `checkpoint_name` bindingとする。
+
+### Sampler / Scheduler
+
+KSampler系nodeで:
+
+- `sampler_name` -> sampler_name
+- `scheduler` -> scheduler
+
+## 75. Runtime Override
+
+Workflow renderingへ以下を追加する。
+
+```text
+checkpoint_name
+sampler_name
+scheduler
+```
+
+値が空の場合はstored workflowの値を維持する。
+
+Character ProfileのLoRAは従来通りCharacter側の設定を優先する。
+
+## 76. Global LoRA Catalog
+
+Character Profileは特定Workflowに依存しないため、
+ComfyUI `/object_info` 全体からinput名 `lora_name` のCOMBO候補を収集する。
+
+- 重複除去
+- sort
+- ComfyUI offline時は既存profile値を残す
+- 候補外の既存値は削除しない
+
+これによりCustom LoRA Loaderが独自class名でも `lora_name` COMBOを宣言していれば候補源にできる。
+
+## 77. Template-specific COMBO Catalog
+
+Image Generationでは選択中Templateのbindingから
+
+```text
+binding node_id
+ -> workflow node class_type
+ -> /object_info[class_type]
+ -> binding input_name
+ -> COMBO options
+```
+
+を解決する。
+
+対象:
+
+- checkpoint_name
+- sampler_name
+- scheduler
+
+Template変更時にDropdown候補を更新する。
+
+## 78. GUI
+
+### Characters
+
+`LoRA filename` TextboxをDropdownへ変更。
+
+- choices: global LoRA catalog
+- allow_custom_value: true
+- 既存値が候補外でも保持可能
+
+### Workflow Templates
+
+binding editorへ追加:
+
+- Checkpoint node / input
+- Sampler node / input
+- Scheduler node / input
+
+Node/InputはPhase 7同様Dropdown。
+
+### Image Generation
+
+追加:
+
+- Checkpoint override
+- Sampler override
+- Scheduler override
+
+Template選択時にCOMBO候補をロード。
+
+未指定ならWorkflow Template保存値をそのまま使う。
+
+## 79. 型/候補抽出ルール
+
+Schema Serviceはinputごとに以下を返せるようにする。
+
+```text
+type_label
+combo_options[]
+```
+
+COMBOでないinputは `combo_options=[]`。
+
+## 80. Offline behavior
+
+ComfyUIが停止中:
+
+- Character LoRA候補は空
+- Image Generationのoverride候補は空
+- 既存保存値は保持
+- Workflow Template自体のrender/generation設定編集は可能
+- statusへlive catalog unavailableを表示
+
+## 81. Phase 8 Acceptance Criteria
+
+- legacy/new COMBO形式の双方を解釈できる
+- LoRA catalogを/object_infoから取得できる
+- Character Profile LoRAがDropdownになる
+- checkpoint bindingを自動検出できる
+- sampler/scheduler bindingを自動検出できる
+- Template保存形式に3 bindingを追加できる
+- Image Generationにcheckpoint/sampler/scheduler Dropdownを表示できる
+- Template選択で候補が動的更新される
+- runtime workflowへoverrideを注入できる
+- 候補外既存値を破壊しない
+- CIが成功する
