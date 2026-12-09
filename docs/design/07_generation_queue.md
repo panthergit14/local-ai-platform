@@ -46,6 +46,7 @@ status:
 ## 3. Batch
 
 1回の「選択PresetをQueueへ追加」をbatchとして扱う。
+Asset SetをQueueへ追加した場合も、そのBundleの全Presetを同一batchへ展開する。
 batch内のposition順に実行する。
 
 ## 4. 実行
@@ -85,6 +86,7 @@ Generation Queueタブ:
 - tags filter
 - Preset multi-select
 - Add to Queue
+- Asset Setからの一括enqueue
 - Queue table
 - Run queued
 - Clear completed
