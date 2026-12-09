@@ -257,6 +257,9 @@ def launch_main_app(
         if not preset:
             return (
                 "",
+                "",
+                "",
+                "",
                 character_dropdown(None),
                 template_dropdown(None),
                 gr.Dropdown(choices=[], value=None, allow_custom_value=True),
@@ -291,9 +294,13 @@ def launch_main_app(
             template_id,
             "scheduler",
         )
-        tags = ", ".join(preset.get("required_tags", []))
+        required_tags = ", ".join(preset.get("required_tags", []))
+        preset_tags = ", ".join(preset.get("tags", []))
         return (
             preset.get("name", ""),
+            preset.get("category", ""),
+            preset.get("purpose", ""),
+            preset_tags,
             character_dropdown(preset.get("character_id")),
             template_dropdown(template_id),
             gr.Dropdown(
@@ -319,7 +326,7 @@ def launch_main_app(
             preset.get("seed"),
             int(preset.get("candidate_count", 16)),
             int(preset.get("top_k", 4)),
-            tags,
+            required_tags,
             float(preset.get("semantic_weight", 0.50)),
             float(preset.get("tag_weight", 0.15)),
             float(preset.get("preference_weight", 0.15)),
@@ -330,6 +337,9 @@ def launch_main_app(
     def save_generation_preset(
         preset_id,
         preset_name,
+        preset_category,
+        preset_purpose,
+        preset_tags,
         character_id,
         template_id,
         checkpoint_name,
@@ -355,6 +365,9 @@ def launch_main_app(
         preset = backend.save_generation_preset(
             preset_id=target_id,
             name=preset_name,
+            category=preset_category,
+            purpose=preset_purpose,
+            tags_text=preset_tags,
             character_id=character_id,
             workflow_template_id=template_id,
             checkpoint_name=checkpoint_name or "",
@@ -487,6 +500,37 @@ def launch_main_app(
             float(identity_weight),
         )
 
+    def queue_preset_choices(category, purpose, tags):
+        return gr.Dropdown(
+            choices=backend.generation_preset_choices(
+                category=category or "",
+                purpose=purpose or "",
+                tags_text=tags or "",
+            ),
+            value=[],
+            multiselect=True,
+        )
+
+    def refresh_generation_queue():
+        return backend.generation_queue_rows()
+
+    def enqueue_generation_queue(preset_ids):
+        if not preset_ids:
+            return "Select at least one preset.", backend.generation_queue_rows()
+        status = backend.enqueue_generation_presets(list(preset_ids))
+        return status, backend.generation_queue_rows()
+
+    def run_generation_queue(output_folder, stop_on_error):
+        status = backend.run_generation_queue(
+            output_folder,
+            stop_on_error=bool(stop_on_error),
+        )
+        return status, backend.generation_queue_rows()
+
+    def clear_generation_queue():
+        status = backend.clear_completed_generation_queue()
+        return status, backend.generation_queue_rows()
+
     def collect_images(query, limit):
         status, output = backend.collect_images(query, int(limit))
         return status, str(output)
@@ -543,6 +587,9 @@ def launch_main_app(
     initial_characters = character_choices()
     initial_templates = template_choices()
     initial_presets = preset_choices()
+    initial_categories, initial_purposes, initial_tags = (
+        backend.generation_preset_filter_values()
+    )
 
     with gr.Blocks(title="Local AI Platform") as app:
         gr.Markdown(
@@ -775,6 +822,19 @@ def launch_main_app(
                         interactive=False,
                     )
                 with gr.Row():
+                    image_preset_category = gr.Textbox(
+                        label="Category",
+                        placeholder="portrait / face / sprite ...",
+                    )
+                    image_preset_purpose = gr.Textbox(
+                        label="Purpose",
+                        placeholder="normal / battle / walk ...",
+                    )
+                    image_preset_tags = gr.Textbox(
+                        label="Preset tags",
+                        placeholder="character, asset-set, ui ...",
+                    )
+                with gr.Row():
                     image_preset_save_new = gr.Button("Save as new")
                     image_preset_update = gr.Button("Update selected")
 
@@ -878,6 +938,59 @@ def launch_main_app(
                 image_gallery = gr.Gallery(
                     label="Selected top candidates",
                     columns=4,
+                )
+
+            with gr.Tab("Generation Queue"):
+                gr.Markdown(
+                    "複数Generation Presetを選択し、GPU競合を避けるため順番に実行します。"
+                )
+                with gr.Row():
+                    queue_category = gr.Dropdown(
+                        choices=[""] + initial_categories,
+                        value="",
+                        label="Category filter",
+                    )
+                    queue_purpose = gr.Dropdown(
+                        choices=[""] + initial_purposes,
+                        value="",
+                        label="Purpose filter",
+                    )
+                    queue_tags = gr.Textbox(
+                        label="Required preset tags",
+                        placeholder="tag1, tag2",
+                    )
+                queue_presets = gr.Dropdown(
+                    choices=backend.generation_preset_choices(),
+                    value=[],
+                    multiselect=True,
+                    label="Presets to enqueue",
+                )
+                queue_output_folder = gr.Textbox(
+                    label="ComfyUI output folder",
+                )
+                queue_stop_on_error = gr.Checkbox(
+                    label="Stop queue on first error",
+                    value=False,
+                )
+                with gr.Row():
+                    queue_add = gr.Button("Add selected to Queue")
+                    queue_run = gr.Button("Run queued", variant="primary")
+                    queue_clear = gr.Button("Clear completed")
+                    queue_refresh = gr.Button("Refresh")
+                queue_status = gr.Textbox(
+                    label="Queue status",
+                    interactive=False,
+                )
+                queue_table = gr.Dataframe(
+                    headers=[
+                        "position",
+                        "preset",
+                        "status",
+                        "batch",
+                        "error",
+                    ],
+                    datatype=["str", "str", "str", "str", "str"],
+                    interactive=False,
                 )
 
             with gr.Tab("Image Collection"):
@@ -1181,6 +1294,9 @@ def launch_main_app(
             inputs=image_preset,
             outputs=[
                 image_preset_name,
+                image_preset_category,
+                image_preset_purpose,
+                image_preset_tags,
                 image_character,
                 image_template,
                 image_checkpoint,
@@ -1207,6 +1323,9 @@ def launch_main_app(
         preset_inputs = [
             image_preset,
             image_preset_name,
+            image_preset_category,
+            image_preset_purpose,
+            image_preset_tags,
             image_character,
             image_template,
             image_checkpoint,
@@ -1289,6 +1408,40 @@ def launch_main_app(
                 image_identity_weight,
             ],
             outputs=[image_status, image_gallery],
+        )
+
+        for filter_component in (
+            queue_category,
+            queue_purpose,
+            queue_tags,
+        ):
+            filter_component.change(
+                queue_preset_choices,
+                inputs=[queue_category, queue_purpose, queue_tags],
+                outputs=queue_presets,
+                queue=False,
+            )
+
+        queue_add.click(
+            enqueue_generation_queue,
+            inputs=queue_presets,
+            outputs=[queue_status, queue_table],
+        )
+        queue_run.click(
+            run_generation_queue,
+            inputs=[queue_output_folder, queue_stop_on_error],
+            outputs=[queue_status, queue_table],
+            concurrency_limit=1,
+        )
+        queue_clear.click(
+            clear_generation_queue,
+            outputs=[queue_status, queue_table],
+            queue=False,
+        )
+        queue_refresh.click(
+            refresh_generation_queue,
+            outputs=queue_table,
+            queue=False,
         )
 
         collect_button.click(
@@ -1396,6 +1549,7 @@ def launch_main_app(
 
         app.load(backend.dashboard, outputs=dashboard)
         app.load(refresh_runs, outputs=run_table)
+        app.load(refresh_generation_queue, outputs=queue_table)
 
     app.launch(
         server_name=server_name,
