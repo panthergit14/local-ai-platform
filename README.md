@@ -568,3 +568,48 @@ local-ai workflow-template-render my_template \
 - [x] templated single generation
 - [x] templated Best-of-N generation
 - [x] original API workflow preserved
+
+
+## Object-info driven Workflow Binding UI
+
+Workflow Templatesのbinding設定は、ComfyUIの `GET /object_info` を利用してDropdown化されています。
+
+ComfyUIが返すnode metadataには、nodeの表示名、カテゴリ、Python module、required/optional input、input typeなどが含まれます。Custom NodeもComfyUIサーバーへ登録されていれば候補に現れます。
+
+GUIの **Workflow Templates** タブで:
+
+1. API Workflow JSONを指定
+2. **Analyze / Auto Detect**
+3. Positive / Negative / Seed / LoRAそれぞれの **Node** をDropdownから選択
+4. Nodeを選ぶと、そのnodeに実際に存在する **Input** だけが次のDropdownへ表示
+5. 保存
+
+Node表示例:
+
+```text
+6 · CLIP Text Encode [CLIPTextEncode]
+3 · KSampler [KSampler]
+15 · Power Lora Loader [PowerLoraLoader]
+```
+
+Input表示例:
+
+```text
+text · STRING
+seed · INT
+strength_model · FLOAT
+lora_name · COMBO
+```
+
+ComfyUIが停止中でも、Workflow JSONに含まれるnode/inputからfallback候補を生成します。その場合は型表示が `UNKNOWN` になることがあります。
+
+### Phase 7
+
+- [x] ComfyUI `/object_info` adapter
+- [x] live node metadata integration
+- [x] Custom Node display/category/module metadata
+- [x] Node Dropdown
+- [x] node-dependent Input Dropdown
+- [x] required/optional input type labels
+- [x] offline fallback from Workflow JSON
+- [x] existing Workflow Template binding format compatibility
