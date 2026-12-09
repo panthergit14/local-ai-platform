@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from .models import ImageCandidate, TrainingRequest
+from .models import ImageCandidate, StoredChunk, TrainingRequest
 
 
 class ImageSourcePort(Protocol):
@@ -45,3 +45,20 @@ class TaggerPort(Protocol):
 class CaptionerPort(Protocol):
     def caption(self, image_path: Path) -> str:
         """Return a natural-language image caption."""
+
+
+class EmbeddingPort(Protocol):
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        """Embed one or more texts into vectors."""
+
+
+class VectorStorePort(Protocol):
+    def replace_source(self, source: str, chunks: list[StoredChunk]) -> None:
+        """Atomically replace all chunks for one source document."""
+
+    def search(
+        self,
+        query_embedding: list[float],
+        limit: int,
+    ) -> list[StoredChunk]:
+        """Return nearest chunks ordered by similarity."""
