@@ -14,6 +14,7 @@ paths:
   collected_text: knowledge/collected
   workflow_templates: data/workflow_templates
   generation_presets: data/generation_presets
+  generation_queue: data/generation_queue.sqlite3
 
 collector:
   provider: openverse
