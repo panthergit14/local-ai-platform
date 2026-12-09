@@ -13,6 +13,7 @@ paths:
   characters: data/characters
   collected_text: knowledge/collected
   workflow_templates: data/workflow_templates
+  generation_presets: data/generation_presets
 
 collector:
   provider: openverse
