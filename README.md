@@ -33,6 +33,50 @@ CLI
       +-- sd-scripts
 ```
 
+## Integrated GUI
+
+日常操作はCLIを逐次実行せず、統合GUIから行えます。
+
+```bash
+pip install -r requirements-ui.txt
+pip install -r requirements-ml.txt
+local-ai gui
+```
+
+既定ではローカルホストのみで起動します。
+
+GUI tabs:
+
+- Dashboard
+- Characters
+- Writer
+- Image Generation
+- Image Collection
+- Text Collection
+- Dataset / Review
+- Training
+
+### Character Profiles
+
+任意のキャラクターについて以下を保存できます。
+
+- 名前
+- 設定 / description
+- generation prompt
+- negative prompt
+- notes
+- 複数のreference images
+
+保存先:
+
+```text
+data/characters/<character_id>/
+  profile.json
+  references/
+```
+
+Best-of-NでCharacter Profileを選択した場合、reference画像群からCharacter Identity Scoreを計算し、ランキングへ加えます。
+
 ## Core setup
 
 ```bash
@@ -353,6 +397,20 @@ local-ai generate-evaluate \
 - [x] approve/reject feedback SQLite store
 - [x] feedback-stats CLI
 
+### Phase 5
+
+- [x] generic Character Profiles
+- [x] multiple reference-image registration
+- [x] Character Identity Score
+- [x] identity-aware Best-of-N ranking
+- [x] integrated Gradio GUI
+- [x] GUI Writer
+- [x] GUI Image Generation / Best-of-N
+- [x] GUI Image Collection
+- [x] GUI Web Text Collection
+- [x] GUI Dataset Review
+- [x] GUI Training / Run history
+
 ### Next
 
 - RAG source citation formatting
@@ -410,3 +468,36 @@ gold               -> training data
 ```
 
 高スコアという理由だけで自動的にgoldや再学習データへ入れることはありません。
+
+
+## Character Identity Score
+
+Character Profileにreference画像がある場合、OpenCLIP image embeddingを使って参照画像群のcentroidを作り、候補画像とのcosine similarityをIdentity Scoreとして利用します。
+
+```text
+score =
+ semantic relevance
+ + required tags
+ + human preference
+ + character identity
+```
+
+これは顔認証ではなく、**登録したキャラクター基準画像全体との視覚的・意味的な近さを候補順位付けに使うもの**です。
+
+CLIでもCharacter指定が可能です。
+
+```bash
+local-ai best-of-n \
+  workflows/private/character_api.json \
+  /path/to/ComfyUI/output \
+  "ancient greek female archer" \
+  --character my_character \
+  --count 16 \
+  --top-k 4
+```
+
+## Web text collection
+
+GUIのText CollectionタブではURLを1行ずつ入力し、本文をMarkdownとして `knowledge/collected/` に保存できます。必要なら保存直後にRAG indexも更新できます。
+
+各Markdownには元URLと収集日時を残します。
