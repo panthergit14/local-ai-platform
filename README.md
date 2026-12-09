@@ -501,3 +501,70 @@ local-ai best-of-n \
 GUIのText CollectionタブではURLを1行ずつ入力し、本文をMarkdownとして `knowledge/collected/` に保存できます。必要なら保存直後にRAG indexも更新できます。
 
 各Markdownには元URLと収集日時を残します。
+
+
+## ComfyUI Workflow Templates
+
+ComfyUIのAPI-format WorkflowをGUIで一度登録すると、以後は元JSONを手編集せずにCharacter Profileと生成条件を注入できます。
+
+ComfyUI公式のAPI形式は、node IDをキーに `class_type` と `inputs` を持つ実行グラフです。Workflow Templatesでは元ファイルを保存し、実行時だけdeep copyへ値を注入します。
+
+GUI:
+
+```bash
+local-ai gui
+```
+
+1. **Workflow Templates** タブを開く
+2. `File -> Export Workflow (API)` で出力したJSONのpathを指定
+3. **Analyze / Auto Detect**
+4. positive / negative / seed / LoRA bindingを確認
+5. **Save Template**
+6. **Image Generation** タブでTemplateとCharacterを選択
+7. Generate または Best-of-N
+
+標準的なKSampler/CLIPTextEncode/LoraLoader構成は自動検出します。Custom Nodeを使うWorkflowではnode IDとinput nameをGUIから調整できます。
+
+### Character Profileから自動注入される値
+
+- generation prompt
+- negative prompt
+- LoRA filename
+- LoRA model strength
+- LoRA CLIP strength
+
+GUIで入力した追加promptはCharacter Profileのpromptへ結合されます。
+
+### Seed strategy
+
+- `random`: 候補ごとに別seed
+- `increment`: base seed + candidate index
+- `fixed`: 全候補で同一seed
+
+Best-of-Nでは `random` を推奨します。
+
+CLIでテンプレートを確認することもできます。
+
+```bash
+local-ai workflow-template-list
+local-ai workflow-template-inspect workflows/my_api.json
+local-ai workflow-template-render my_template \
+  --positive "ancient greek archer" \
+  --negative "low quality" \
+  --seed 12345 \
+  --output /tmp/rendered_workflow.json
+```
+
+### Phase 6
+
+- [x] Workflow Template store
+- [x] KSampler positive/negative/seed auto-detection
+- [x] LoraLoader auto-detection
+- [x] GUI binding editor
+- [x] Character Profile LoRA settings
+- [x] prompt / negative prompt injection
+- [x] random / fixed / increment seed strategy
+- [x] LoRA injection
+- [x] templated single generation
+- [x] templated Best-of-N generation
+- [x] original API workflow preserved
