@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-ai-platform"
+version = "0.1.0"
+description = "Local AI orchestration for collection, writing, image generation, and LoRA training."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "requests>=2.32",
+  "PyYAML>=6.0",
+  "Pillow>=10.0",
+  "ImageHash>=4.3",
+]
+
+[project.scripts]
+local-ai = "local_ai.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
