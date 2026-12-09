@@ -1666,7 +1666,7 @@ def launch_main_app(
             outputs=image_status,
         )
         image_best.click(
-            best_of_n_template,
+            best_of_n_workspace,
             inputs=[
                 image_template,
                 image_output_folder,
@@ -1688,7 +1688,47 @@ def launch_main_app(
                 image_preference_weight,
                 image_identity_weight,
             ],
-            outputs=[image_status, image_gallery],
+            outputs=[
+                image_status,
+                image_gallery,
+                image_rank_table,
+                image_ranked_records,
+            ],
+        )
+        image_gallery.select(
+            select_workspace_candidate,
+            inputs=image_ranked_records,
+            outputs=[
+                image_preview,
+                image_score_table,
+                image_detected_tags,
+                image_review_caption,
+                image_selected_review_path,
+                image_review_status,
+            ],
+            queue=False,
+        )
+        image_workspace_approve.click(
+            approve_workspace_candidate,
+            inputs=[
+                image_selected_review_path,
+                image_review_caption,
+            ],
+            outputs=[
+                image_selected_review_path,
+                image_review_status,
+            ],
+        )
+        image_workspace_reject.click(
+            reject_workspace_candidate,
+            inputs=[
+                image_selected_review_path,
+                image_review_caption,
+            ],
+            outputs=[
+                image_selected_review_path,
+                image_review_status,
+            ],
         )
 
         asset_bundle.change(
