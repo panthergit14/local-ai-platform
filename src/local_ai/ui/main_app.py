@@ -16,6 +16,8 @@ _BINDING_KEYS = (
     "checkpoint_name",
     "sampler_name",
     "scheduler",
+    "width",
+    "height",
 )
 
 
@@ -156,7 +158,7 @@ def launch_main_app(
         if not template:
             empty = [
                 gr.Dropdown(choices=[], value=None)
-                for _ in range(18)
+                for _ in range(22)
             ]
             return ("", "", *empty, "")
         workflow_path = template.get("source_workflow", "")
@@ -182,7 +184,7 @@ def launch_main_app(
     def new_template():
         empty = [
             gr.Dropdown(choices=[], value=None)
-            for _ in range(18)
+            for _ in range(22)
         ]
         return (None, "", "", *empty, "", "")
 
@@ -208,6 +210,10 @@ def launch_main_app(
         sampler_input,
         scheduler_node,
         scheduler_input,
+        width_node,
+        width_input,
+        height_node,
+        height_input,
     ):
         raw_pairs = {
             "positive_prompt": (positive_node, positive_input),
@@ -219,6 +225,8 @@ def launch_main_app(
             "checkpoint_name": (checkpoint_node, checkpoint_input),
             "sampler_name": (sampler_node, sampler_input),
             "scheduler": (scheduler_node, scheduler_input),
+            "width": (width_node, width_input),
+            "height": (height_node, height_input),
         }
         bindings = {
             key: (
@@ -237,6 +245,139 @@ def launch_main_app(
         value = template["template_id"]
         update = template_dropdown(value)
         return update, update, f"Saved template: {template['name']} ({value})"
+
+    def preset_choices():
+        return backend.generation_preset_choices()
+
+    def preset_dropdown(value: str | None = None):
+        return gr.Dropdown(choices=preset_choices(), value=value)
+
+    def load_generation_preset(preset_id: str | None):
+        preset = backend.get_generation_preset(preset_id)
+        if not preset:
+            return (
+                "",
+                character_dropdown(None),
+                template_dropdown(None),
+                gr.Dropdown(choices=[], value=None, allow_custom_value=True),
+                gr.Dropdown(choices=[], value=None, allow_custom_value=True),
+                gr.Dropdown(choices=[], value=None, allow_custom_value=True),
+                1024,
+                1024,
+                "",
+                "",
+                "random",
+                None,
+                16,
+                4,
+                "",
+                0.50,
+                0.15,
+                0.15,
+                0.20,
+                "No preset selected.",
+            )
+
+        template_id = preset.get("workflow_template_id")
+        checkpoint_choices = backend.template_combo_choices(
+            template_id,
+            "checkpoint_name",
+        )
+        sampler_choices = backend.template_combo_choices(
+            template_id,
+            "sampler_name",
+        )
+        scheduler_choices = backend.template_combo_choices(
+            template_id,
+            "scheduler",
+        )
+        tags = ", ".join(preset.get("required_tags", []))
+        return (
+            preset.get("name", ""),
+            character_dropdown(preset.get("character_id")),
+            template_dropdown(template_id),
+            gr.Dropdown(
+                choices=checkpoint_choices,
+                value=preset.get("checkpoint_name") or None,
+                allow_custom_value=True,
+            ),
+            gr.Dropdown(
+                choices=sampler_choices,
+                value=preset.get("sampler_name") or None,
+                allow_custom_value=True,
+            ),
+            gr.Dropdown(
+                choices=scheduler_choices,
+                value=preset.get("scheduler") or None,
+                allow_custom_value=True,
+            ),
+            int(preset.get("width", 1024)),
+            int(preset.get("height", 1024)),
+            preset.get("additional_positive_prompt", ""),
+            preset.get("additional_negative_prompt", ""),
+            preset.get("seed_strategy", "random"),
+            preset.get("seed"),
+            int(preset.get("candidate_count", 16)),
+            int(preset.get("top_k", 4)),
+            tags,
+            float(preset.get("semantic_weight", 0.50)),
+            float(preset.get("tag_weight", 0.15)),
+            float(preset.get("preference_weight", 0.15)),
+            float(preset.get("identity_weight", 0.20)),
+            f"Loaded preset: {preset.get('name', '')}",
+        )
+
+    def save_generation_preset(
+        preset_id,
+        preset_name,
+        character_id,
+        template_id,
+        checkpoint_name,
+        sampler_name,
+        scheduler,
+        width,
+        height,
+        positive_prompt,
+        negative_prompt,
+        seed_strategy,
+        seed,
+        candidate_count,
+        top_k,
+        required_tags,
+        semantic_weight,
+        tag_weight,
+        preference_weight,
+        identity_weight,
+        update_existing,
+    ):
+        seed_value = None if seed in (None, "") else int(seed)
+        target_id = preset_id if update_existing else None
+        preset = backend.save_generation_preset(
+            preset_id=target_id,
+            name=preset_name,
+            character_id=character_id,
+            workflow_template_id=template_id,
+            checkpoint_name=checkpoint_name or "",
+            sampler_name=sampler_name or "",
+            scheduler=scheduler or "",
+            width=int(width),
+            height=int(height),
+            additional_positive_prompt=positive_prompt,
+            additional_negative_prompt=negative_prompt,
+            seed_strategy=seed_strategy,
+            seed=seed_value,
+            candidate_count=int(candidate_count),
+            top_k=int(top_k),
+            required_tags_text=required_tags,
+            semantic_weight=float(semantic_weight),
+            tag_weight=float(tag_weight),
+            preference_weight=float(preference_weight),
+            identity_weight=float(identity_weight),
+        )
+        return (
+            preset_dropdown(preset["preset_id"]),
+            f"Saved preset: {preset['name']} ({preset['preset_id']})",
+        )
 
     def image_combo_updates(template_id: str | None):
         return (
