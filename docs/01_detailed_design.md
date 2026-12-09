@@ -1039,3 +1039,256 @@ local-ai feedback-stats
 - approve/rejectがfeedback DBへ保存される
 - goldへの昇格はhuman approveのみ
 - CIが成功する
+
+
+---
+
+# Phase 5 詳細設計: Character Profiles と統合GUI
+
+## 44. 目的
+
+CLI中心の運用を、日常利用ではローカルWeb GUIへ移す。
+CLIは自動化・デバッグ・スクリプト連携用として残す。
+
+GUIの中心概念として汎用 `CharacterProfile` を導入する。
+
+## 45. CharacterProfile
+
+ヴェーラ等の特定キャラクター名をコードへ埋め込まない。
+
+### Profile fields
+
+```text
+character_id
+name
+description
+generation_prompt
+negative_prompt
+notes
+created_at
+updated_at
+reference_images[]
+```
+
+保存先:
+
+```text
+data/characters/<character_id>/
+  profile.json
+  references/
+    001.png
+    002.png
+    ...
+```
+
+### UI入力
+
+- Character name
+- Setting / description
+- Generation prompt
+- Negative prompt
+- Notes
+- Reference image upload (multiple)
+
+## 46. Character Identity Score
+
+参照画像群をOpenCLIP image embeddingへ変換し、L2-normalized centroidを作成する。
+
+```text
+reference centroid =
+normalize(mean(reference embeddings))
+
+identity cosine =
+candidate embedding dot reference centroid
+
+identity score =
+(identity cosine + 1) / 2
+```
+
+OpenCLIP/CLIPは画像特徴を同一embedding空間へ射影でき、正規化特徴の内積をcosine similarityとして扱える。
+Identity Scoreは人物認証ではなく、キャラクター参照画像との視覚・意味的な近さを順位付けする補助値として扱う。
+
+### Composite score拡張
+
+```text
+total =
+ semantic_weight   * semantic
++ tag_weight        * required_tags
++ preference_weight * human_preference
++ identity_weight   * character_identity
+```
+
+Character Profile未指定時はidentity weightを0にし、残りの重みを再正規化する。
+
+## 47. 統合GUI
+
+初期GUIはGradio Blocks + Tabs。
+
+```text
+local-ai gui
+```
+
+### Tabs
+
+1. Dashboard
+2. Characters
+3. Writer
+4. Image Generation
+5. Image Collection
+6. Text Collection
+7. Dataset / Review
+8. Training
+9. Runs / Feedback
+
+### Dashboard
+
+- Ollama接続
+- ComfyUI接続
+- Character数
+- review件数
+- gold件数
+- training run件数
+- feedback stats
+
+### Characters
+
+- profile作成/更新
+- profile一覧/選択
+- reference画像upload
+- current references gallery
+
+### Writer
+
+- prompt入力
+- optional Character Profile
+- optional RAG
+- generated text表示
+
+Character選択時は設定文をsystem/contextへ追加する。
+
+### Image Generation
+
+- Character Profile選択
+- ComfyUI API Workflow JSON指定
+- output folder
+- prompt
+- single submit
+- generate-evaluate
+- best-of-N
+- count/top-k
+- required tags
+- ranking結果
+
+Workflow内部のpromptノードIDはGUI側で決め打ちしない。
+Phase 5ではProfileからprompt textを組み立てるが、Workflowへのprompt注入は次段階でtemplate mappingとして実装する。
+
+### Image Collection
+
+- query
+- limit
+- collect
+- prepare
+- semantic threshold
+- tag/caption option
+- reviewへ送る
+
+### Text Collection
+
+URLから本文を取得しMarkdownとしてknowledgeへ保存する。
+
+初期AdapterはTrafilatura。
+
+```text
+URL
+ -> fetch
+ -> main-text extraction
+ -> Markdown
+ -> knowledge/collected/
+ -> optional rag-index
+```
+
+TrafilaturaはWebページのmain text抽出とMarkdown出力に対応する。
+JSレンダリング必須ページ等では取得できない場合があるため、失敗を明示する。
+
+### Dataset / Review
+
+既存Review UI機能を統合GUIへ内包する。
+
+### Training
+
+- dataset config
+- base model
+- output name
+- train
+- status
+
+### Runs / Feedback
+
+- training runs表示
+- feedback stats
+- recent feedback
+
+## 48. GUI/Application分離
+
+Gradio callback内へ直接業務ロジックを増やさない。
+
+```text
+UI
+ -> Application Service
+ -> Ports/Adapters
+ -> Infrastructure
+```
+
+GUIは入力値の変換・表示のみ担当する。
+
+## 49. Character Profile + Writer
+
+Character選択時:
+
+```text
+system context:
+CHARACTER PROFILE
+Name: ...
+Setting: ...
+Notes: ...
+```
+
+通常RAGと併用可能。
+
+## 50. Character Profile + Image Ranking
+
+Best-of-Nに `character_id` を渡すとCharacterIdentityServiceを有効化する。
+
+参照画像0枚の場合:
+- identity termを無効化
+- errorにはしない
+- GUIで警告表示
+
+## 51. Text Collection provenance
+
+保存Markdown先頭に以下を付与する。
+
+```yaml
+---
+source_url: ...
+collected_at: ...
+---
+```
+
+元URLを失わない。
+
+## 52. Phase 5 Acceptance Criteria
+
+- 任意名のCharacter Profileを作成できる
+- 複数reference画像を登録できる
+- Identity ScoreをBest-of-Nへ追加できる
+- Character未指定でも従来動作が維持される
+- 統合GUIを `local-ai gui` で起動できる
+- GUIからWriterを利用できる
+- GUIから画像収集を開始できる
+- GUIからURL文章収集を行える
+- GUIからBest-of-Nを実行できる
+- GUIからReview approve/rejectできる
+- GUIからTrainingを開始できる
+- CLIは引き続き利用可能
+- CIが成功する
