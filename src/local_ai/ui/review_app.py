@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from local_ai.application.manual_review_service import ManualReviewService
+from local_ai.infrastructure.feedback_store import FeedbackStore
 from local_ai.infrastructure.image_utils import IMAGE_SUFFIXES
 from local_ai.infrastructure.metadata_store import MetadataStore
 
@@ -10,6 +11,7 @@ from local_ai.infrastructure.metadata_store import MetadataStore
 def launch_review_app(
     dataset_root: Path,
     metadata_root: Path,
+    feedback_database: Path,
     host: str = "127.0.0.1",
     port: int = 7860,
 ) -> None:
@@ -27,6 +29,7 @@ def launch_review_app(
         gold_root=dataset_root / "gold",
         rejected_root=dataset_root / "rejected",
         metadata=MetadataStore(metadata_root),
+        feedback=FeedbackStore(feedback_database),
     )
 
     def collection_choices() -> list[str]:
@@ -75,7 +78,7 @@ def launch_review_app(
     def reject(name: str | None, selected: str, caption: str):
         values = load_collection(name)
         if not selected:
-            return (*values, "Select an image first.")
+            return (*values[:-1], "Select an image first.")
         target = service.reject(Path(selected), caption)
         values = load_collection(name)
         return (*values[:-1], f"Rejected -> {target}")
