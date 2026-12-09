@@ -11,6 +11,7 @@ from local_ai.adapters.sd_scripts import SdScriptsAdapter
 from local_ai.adapters.web_text_collector import WebTextCollector
 from local_ai.adapters.wd_tagger import WDTaggerAdapter
 from local_ai.application.best_of_n_service import BestOfNService
+from local_ai.application.comfyui_schema_service import ComfyUIWorkflowSchemaService
 from local_ai.application.character_identity_service import CharacterIdentityService
 from local_ai.application.character_writer_service import CharacterWriterService
 from local_ai.application.collect_service import CollectService, DedupService
@@ -125,15 +126,45 @@ class GuiBackend:
             return None
         return self.workflow_templates.get(template_id)
 
-    def inspect_workflow_template(self, workflow_path: str) -> tuple[dict, str]:
-        service = WorkflowTemplateService(self.workflow_templates)
-        result = service.inspect(Path(workflow_path))
-        lines = [
-            f"{node['node_id']}: {node['class_type']} "
-            f"inputs={', '.join(node['inputs'])}"
-            for node in result["nodes"]
-        ]
-        return result["bindings"], "\n".join(lines)
+    def inspect_workflow_template(self, workflow_path: str) -> dict:
+        template_service = WorkflowTemplateService(self.workflow_templates)
+        detected = template_service.inspect(Path(workflow_path))
+        schema = ComfyUIWorkflowSchemaService(
+            ComfyUIAdapter(self.config["image"]["base_url"])
+        ).inspect(Path(workflow_path))
+
+        lines = []
+        for node in schema["nodes"]:
+            details = []
+            if node.get("category"):
+                details.append(f"category={node['category']}")
+            if node.get("python_module"):
+                details.append(f"module={node['python_module']}")
+            suffix = f" ({', '.join(details)})" if details else ""
+            lines.append(f"{node['label']}{suffix}")
+
+        return {
+            "bindings": detected["bindings"],
+            "node_choices": [
+                (node["label"], node["node_id"])
+                for node in schema["nodes"]
+            ],
+            "inputs_by_node": schema["inputs_by_node"],
+            "summary": "\n".join(lines),
+            "warning": schema["warning"],
+        }
+
+    def workflow_input_choices(
+        self,
+        workflow_path: str,
+        node_id: str | None,
+    ) -> list[tuple[str, str]]:
+        if not workflow_path or not node_id:
+            return []
+        schema = ComfyUIWorkflowSchemaService(
+            ComfyUIAdapter(self.config["image"]["base_url"])
+        )
+        return schema.input_choices(Path(workflow_path), str(node_id))
 
     def save_workflow_template(
         self,
