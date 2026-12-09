@@ -13,6 +13,7 @@ from local_ai.adapters.sd_scripts import SdScriptsAdapter
 from local_ai.adapters.transformers_captioner import TransformersCaptioner
 from local_ai.adapters.wd_tagger import WDTaggerAdapter
 from local_ai.application.best_of_n_service import BestOfNService
+from local_ai.application.character_identity_service import CharacterIdentityService
 from local_ai.application.collect_service import CollectService, DedupService
 from local_ai.application.evaluation_service import GeneratedImageEvaluationService
 from local_ai.application.generate_evaluate_service import GenerateEvaluateService
@@ -28,6 +29,7 @@ from local_ai.application.rag_service import RagService
 from local_ai.application.training_service import TrainingService
 from local_ai.application.writer_service import WriterService
 from local_ai.domain.models import TrainingRequest
+from local_ai.infrastructure.character_store import CharacterProfileStore
 from local_ai.infrastructure.config import load_config
 from local_ai.infrastructure.feedback_store import FeedbackStore
 from local_ai.infrastructure.metadata_store import MetadataStore
@@ -94,7 +96,10 @@ def _feedback_store(config: dict) -> FeedbackStore:
     return FeedbackStore(Path(config["paths"]["feedback_database"]))
 
 
-def _ranking_service(config: dict) -> CompositeRankingService:
+def _ranking_service(
+    config: dict,
+    character_id: str | None = None,
+) -> CompositeRankingService:
     image_config = config["image"]
     best = image_config.get("best_of_n", {})
     clip = _semantic_filter(config)
@@ -102,13 +107,25 @@ def _ranking_service(config: dict) -> CompositeRankingService:
         embedder=clip,
         feedback=_feedback_store(config),
     )
+    identity = None
+    if character_id:
+        store = CharacterProfileStore(Path(config["paths"]["characters"]))
+        profile = store.get(character_id)
+        if profile:
+            identity = CharacterIdentityService(
+                clip,
+                [Path(path) for path in profile.get("reference_images", [])],
+            )
+
     return CompositeRankingService(
         semantic=clip,
         tagger=_tagger(config),
         preference=preference,
-        semantic_weight=float(best.get("semantic_weight", 0.60)),
-        tag_weight=float(best.get("tag_weight", 0.20)),
-        preference_weight=float(best.get("preference_weight", 0.20)),
+        identity=identity,
+        semantic_weight=float(best.get("semantic_weight", 0.50)),
+        tag_weight=float(best.get("tag_weight", 0.15)),
+        preference_weight=float(best.get("preference_weight", 0.15)),
+        identity_weight=float(best.get("identity_weight", 0.20)),
     )
 
 
@@ -173,6 +190,10 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("doctor")
+
+    gui_parser = sub.add_parser("gui")
+    gui_parser.add_argument("--host")
+    gui_parser.add_argument("--port", type=int)
 
     write_parser = sub.add_parser("write")
     write_parser.add_argument("prompt")
@@ -241,6 +262,7 @@ def main() -> int:
     best_parser.add_argument("--count", type=int)
     best_parser.add_argument("--top-k", type=int)
     best_parser.add_argument("--required-tag", action="append", default=[])
+    best_parser.add_argument("--character")
     best_parser.add_argument("--timeout", type=float)
 
     sub.add_parser("feedback-stats")
@@ -258,6 +280,16 @@ def main() -> int:
 
     args = parser.parse_args()
     config = load_config(args.config)
+
+    if args.command == "gui":
+        from local_ai.ui.main_app import launch_main_app
+
+        launch_main_app(
+            config_path=args.config,
+            host=args.host,
+            port=args.port,
+        )
+        return 0
 
     if args.command == "doctor":
         writer = _writer(config)
@@ -450,7 +482,7 @@ def main() -> int:
         best_config = image_config.get("best_of_n", {})
         service = BestOfNService(
             generator=ComfyUIAdapter(image_config["base_url"]),
-            ranking=_ranking_service(config),
+            ranking=_ranking_service(config, args.character),
             evaluation_root=Path(config["paths"]["evaluation_outputs"]),
             review_root=Path(config["paths"]["datasets"]) / "review",
         )
