@@ -265,11 +265,13 @@ data/
 - Generation Preset
 - preset-specific resolution/ranking
 
-### 現在実装中
+### 追加実装済み
 
 - Generation Preset category / purpose / tags
-- Generation Queue
+- persistent Generation Queue
 - 複数Preset逐次実行
+- stop-on-error / continue-on-error
+- Queue状態表示
 
 ## 9. 設計文書管理
 
