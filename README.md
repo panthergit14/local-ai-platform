@@ -342,11 +342,71 @@ local-ai generate-evaluate \
 - [x] generated-image OpenCLIP evaluation
 - [x] ComfyUI submit -> new output detection -> evaluation loop
 
+### Phase 4
+
+- [x] best-of-N ComfyUI generation
+- [x] OpenCLIP prompt relevance ranking
+- [x] WD Tagger required-tag score
+- [x] human-review preference centroid score
+- [x] weighted composite ranking
+- [x] top-k only copied into review
+- [x] approve/reject feedback SQLite store
+- [x] feedback-stats CLI
+
 ### Next
 
 - RAG source citation formatting
 - incremental RAG index hashing
 - metadata schema migration tooling
-- best-of-N generation
 - reference-image similarity evaluation
-- training feedback loop / candidate ranking
+- cached preference embeddings
+- best-of-N seed/workflow templating
+- automatic LoRA retraining proposal generation
+
+
+## Best-of-N generation
+
+同じWorkflowを複数回生成し、複合評価で上位だけをReviewへ送れます。
+
+```bash
+local-ai best-of-n \
+  workflows/private/vera_api.json \
+  /path/to/ComfyUI/output \
+  "Vera, ancient greek female archer, sapphire blue hair" \
+  --count 16 \
+  --top-k 4 \
+  --required-tag "blue hair" \
+  --required-tag "1girl"
+```
+
+初期の複合スコア:
+
+```text
+total =
+  semantic_weight * OpenCLIP prompt relevance
++ tag_weight * required-tag match
++ preference_weight * human-review preference
+```
+
+重みは `config.yaml -> image.best_of_n` で変更できます。
+
+### Human preference feedback
+
+Review UIでApprove/Rejectした履歴は `data/feedback.sqlite3` に記録されます。
+
+```bash
+local-ai feedback-stats
+```
+
+Preference scoreはApprove画像とReject画像のOpenCLIP image embedding centroidとの差から計算します。
+履歴がまだない場合は中立値として扱います。
+
+重要なルール:
+
+```text
+automatic ranking -> review candidate
+human approve      -> gold
+gold               -> training data
+```
+
+高スコアという理由だけで自動的にgoldや再学習データへ入れることはありません。
