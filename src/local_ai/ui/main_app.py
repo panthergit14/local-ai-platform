@@ -13,6 +13,9 @@ _BINDING_KEYS = (
     "lora_name",
     "lora_strength_model",
     "lora_strength_clip",
+    "checkpoint_name",
+    "sampler_name",
+    "scheduler",
 )
 
 
@@ -153,7 +156,7 @@ def launch_main_app(
         if not template:
             empty = [
                 gr.Dropdown(choices=[], value=None)
-                for _ in range(12)
+                for _ in range(18)
             ]
             return ("", "", *empty, "")
         workflow_path = template.get("source_workflow", "")
@@ -179,7 +182,7 @@ def launch_main_app(
     def new_template():
         empty = [
             gr.Dropdown(choices=[], value=None)
-            for _ in range(12)
+            for _ in range(18)
         ]
         return (None, "", "", *empty, "", "")
 
@@ -199,6 +202,12 @@ def launch_main_app(
         lora_model_input,
         lora_clip_node,
         lora_clip_input,
+        checkpoint_node,
+        checkpoint_input,
+        sampler_node,
+        sampler_input,
+        scheduler_node,
+        scheduler_input,
     ):
         raw_pairs = {
             "positive_prompt": (positive_node, positive_input),
@@ -207,6 +216,9 @@ def launch_main_app(
             "lora_name": (lora_name_node, lora_name_input),
             "lora_strength_model": (lora_model_node, lora_model_input),
             "lora_strength_clip": (lora_clip_node, lora_clip_input),
+            "checkpoint_name": (checkpoint_node, checkpoint_input),
+            "sampler_name": (sampler_node, sampler_input),
+            "scheduler": (scheduler_node, scheduler_input),
         }
         bindings = {
             key: (
@@ -241,6 +253,9 @@ def launch_main_app(
         negative_prompt,
         seed_strategy,
         seed,
+        checkpoint_name,
+        sampler_name,
+        scheduler,
     ):
         seed_value = None if seed in (None, "") else int(seed)
         return backend.submit_template(
@@ -250,6 +265,9 @@ def launch_main_app(
             negative_prompt,
             seed_strategy,
             seed_value,
+            checkpoint_name or "",
+            sampler_name or "",
+            scheduler or "",
         )
 
     def best_of_n_template(
@@ -263,6 +281,9 @@ def launch_main_app(
         required_tags,
         seed_strategy,
         seed,
+        checkpoint_name,
+        sampler_name,
+        scheduler,
     ):
         seed_value = None if seed in (None, "") else int(seed)
         return backend.best_of_n_template(
@@ -276,6 +297,9 @@ def launch_main_app(
             required_tags,
             seed_strategy,
             seed_value,
+            checkpoint_name or "",
+            sampler_name or "",
+            scheduler or "",
         )
 
     def collect_images(query, limit):
