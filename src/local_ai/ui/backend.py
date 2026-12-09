@@ -20,6 +20,7 @@ from local_ai.application.generation_queue_service import GenerationQueueService
 from local_ai.application.image_service import ImageService
 from local_ai.application.manual_review_service import ManualReviewService
 from local_ai.application.preference_service import PreferenceService
+from local_ai.application.preset_bundle_service import PresetBundleService
 from local_ai.application.preparation_service import (
     ReviewService,
     SemanticFilterService,
@@ -37,6 +38,7 @@ from local_ai.infrastructure.generation_preset_store import GenerationPresetStor
 from local_ai.infrastructure.generation_queue_store import GenerationQueueStore
 from local_ai.infrastructure.image_utils import IMAGE_SUFFIXES
 from local_ai.infrastructure.metadata_store import MetadataStore
+from local_ai.infrastructure.preset_bundle_store import PresetBundleStore
 from local_ai.infrastructure.run_registry import TrainingRunRegistry
 from local_ai.infrastructure.sqlite_vector_store import SQLiteVectorStore
 from local_ai.infrastructure.workflow_template_store import WorkflowTemplateStore
@@ -58,6 +60,9 @@ class GuiBackend:
         )
         self.generation_presets = GenerationPresetStore(
             Path(paths["generation_presets"])
+        )
+        self.preset_bundles = PresetBundleStore(
+            Path(paths["preset_bundles"])
         )
         self.generation_queue = GenerationQueueStore(
             Path(paths["generation_queue"])
@@ -338,6 +343,63 @@ class GuiBackend:
             tag_weight=float(tag_weight),
             preference_weight=float(preference_weight),
             identity_weight=float(identity_weight),
+        )
+
+    def preset_bundle_choices(self) -> list[tuple[str, str]]:
+        return [
+            (bundle["name"], bundle["bundle_id"])
+            for bundle in self.preset_bundles.list()
+        ]
+
+    def get_preset_bundle(self, bundle_id: str | None) -> dict | None:
+        if not bundle_id:
+            return None
+        return self.preset_bundles.get(bundle_id)
+
+    def save_preset_bundle(
+        self,
+        *,
+        bundle_id: str | None,
+        name: str,
+        description: str,
+        category: str,
+        tags_text: str,
+        preset_ids: list[str],
+    ) -> dict:
+        tags = [
+            item.strip()
+            for item in tags_text.replace("\n", ",").split(",")
+            if item.strip()
+        ]
+        service = PresetBundleService(
+            self.preset_bundles,
+            self.generation_presets,
+        )
+        return service.save(
+            bundle_id=bundle_id or None,
+            name=name,
+            description=description,
+            category=category,
+            tags=tags,
+            preset_ids=list(preset_ids),
+        )
+
+    def enqueue_preset_bundle(self, bundle_id: str) -> str:
+        service = PresetBundleService(
+            self.preset_bundles,
+            self.generation_presets,
+        )
+        bundle, presets = service.resolve(bundle_id)
+        queue = GenerationQueueService(
+            self.generation_queue,
+            self.generation_presets,
+        )
+        batch_id, item_ids = queue.enqueue(
+            [preset["preset_id"] for preset in presets]
+        )
+        return (
+            f"bundle={bundle['name']}, batch={batch_id}, "
+            f"queued={len(item_ids)}"
         )
 
     def generation_queue_rows(self) -> list[list[str]]:
