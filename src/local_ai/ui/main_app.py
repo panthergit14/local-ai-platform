@@ -551,7 +551,7 @@ def launch_main_app(
             int(height),
         )
 
-    def best_of_n_template(
+    def best_of_n_workspace(
         template_id,
         output_folder,
         positive_prompt,
@@ -573,7 +573,7 @@ def launch_main_app(
         identity_weight,
     ):
         seed_value = None if seed in (None, "") else int(seed)
-        return backend.best_of_n_template(
+        return backend.best_of_n_workspace(
             template_id,
             output_folder,
             positive_prompt,
@@ -594,6 +594,49 @@ def launch_main_app(
             float(preference_weight),
             float(identity_weight),
         )
+
+    def select_workspace_candidate(records, evt: gr.SelectData):
+        index = evt.index[0] if isinstance(evt.index, tuple) else evt.index
+        if not isinstance(index, int) or index < 0 or index >= len(records or []):
+            return None, [], "", "", "", "Select a generated candidate."
+
+        item = records[index]
+        review_path = str(item.get("review_path") or "")
+        tags = ", ".join(str(tag) for tag in item.get("tags", []))
+        caption = backend.review_caption(review_path) if review_path else tags
+        score_rows = [
+            ["Rank", int(item["rank"])],
+            ["Total", round(float(item["total_score"]), 4)],
+            ["Semantic", round(float(item["semantic_score"]), 4)],
+            ["Tags", round(float(item["tag_score"]), 4)],
+            ["Preference", round(float(item["preference_score"]), 4)],
+            ["Identity", round(float(item["identity_score"]), 4)],
+        ]
+        status = (
+            "Top-k Review candidate. Approve / Reject is available."
+            if review_path
+            else "This candidate is outside top-k and is view-only."
+        )
+        return (
+            item["image_path"],
+            score_rows,
+            tags,
+            caption,
+            review_path,
+            status,
+        )
+
+    def approve_workspace_candidate(review_path, caption):
+        if not review_path:
+            return "", "Only top-k Review candidates can be approved here."
+        target = backend.approve_review(review_path, caption)
+        return "", f"Approved -> {target}"
+
+    def reject_workspace_candidate(review_path, caption):
+        if not review_path:
+            return "", "Only top-k Review candidates can be rejected here."
+        target = backend.reject_review(review_path, caption)
+        return "", f"Rejected -> {target}"
 
     def queue_preset_choices(category, purpose, tags):
         return gr.Dropdown(
