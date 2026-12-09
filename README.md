@@ -135,6 +135,21 @@ local-ai prepare \
 local-ai review datasets/raw/ancient_greek_exomis
 ```
 
+既存metadataと実ファイル配置を再同期:
+
+```bash
+local-ai metadata-sync
+```
+
+人間確認用のローカルReview UI:
+
+```bash
+pip install -r requirements-ui.txt
+local-ai review-ui
+```
+
+Review UIでは画像を選択し、caption/tagsを編集したうえで **Approve -> gold** または **Reject** を明示的に実行します。
+
 ## Dataset policy
 
 ```text
@@ -211,6 +226,53 @@ local-ai train \
   --base-model /path/to/model.safetensors
 ```
 
+各学習はSQLiteのRun Registryへ記録されます。
+
+```bash
+local-ai runs
+local-ai run-show <run_id>
+```
+
+保存項目:
+- run id
+- queued/running/succeeded/failed
+- dataset config
+- base model
+- output
+- start/finish time
+- exit code
+
+## Generated image evaluation
+
+既存の生成画像フォルダをOpenCLIPで評価:
+
+```bash
+local-ai evaluate-generated \
+  outputs/comfyui/latest \
+  "ancient greek female archer, blue hair"
+```
+
+閾値指定:
+
+```bash
+local-ai evaluate-generated \
+  outputs/comfyui/latest \
+  "ancient greek female archer, blue hair" \
+  --threshold 0.65
+```
+
+ComfyUI Workflowを送信し、指定フォルダに新しく現れた画像を検知してそのまま評価:
+
+```bash
+local-ai generate-evaluate \
+  workflows/private/vera_api.json \
+  /path/to/ComfyUI/output \
+  "Vera, ancient greek female archer, sapphire blue hair"
+```
+
+評価結果は `outputs/evaluations/*.jsonl` に保存されます。
+自動評価は候補絞り込み用であり、gold昇格は行いません。
+
 ## Configuration
 
 主な変更箇所は `config.yaml`。
@@ -224,6 +286,10 @@ local-ai train \
 - Ollama embedding model
 - RAG chunk size / top-k
 - ComfyUI URL
+- generated image evaluation threshold
+- Review UI host / port
+- SQLite training run database
+- evaluation manifest output
 - sd-scripts path
 
 設定例は `config.example.yaml` を参照してください。
@@ -238,6 +304,8 @@ local-ai train \
 - generated images
 - private knowledge files
 - SQLite RAG database
+- SQLite training-run database
+- evaluation manifests
 - secrets
 - local config
 
@@ -263,11 +331,22 @@ local-ai train \
 - [x] SQLite local RAG
 - [x] rag-index / rag-ask CLI
 
+### Phase 3
+
+- [x] metadata path/status synchronization
+- [x] metadata reconciliation command
+- [x] interactive Gradio review UI
+- [x] caption editing + explicit approve/reject
+- [x] SQLite training-run registry
+- [x] runs / run-show CLI
+- [x] generated-image OpenCLIP evaluation
+- [x] ComfyUI submit -> new output detection -> evaluation loop
+
 ### Next
 
-- metadata status synchronization
-- interactive/manual review UI
 - RAG source citation formatting
-- incremental index hashing
-- training-run registry
-- generated-image evaluation loop
+- incremental RAG index hashing
+- metadata schema migration tooling
+- best-of-N generation
+- reference-image similarity evaluation
+- training feedback loop / candidate ranking
