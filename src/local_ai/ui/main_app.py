@@ -64,7 +64,7 @@ def launch_main_app(
         value = profile["character_id"]
         update = dropdown_update(value)
         status = f"Saved: {profile['name']} ({value})"
-        return update, update, update, update, status
+        return update, update, update, status
 
     def add_references(character_id, files):
         if not character_id:
@@ -363,7 +363,6 @@ def launch_main_app(
                 character_edit,
                 writer_character,
                 image_character,
-                review_collection_dropdown,
                 character_status,
             ],
         )
