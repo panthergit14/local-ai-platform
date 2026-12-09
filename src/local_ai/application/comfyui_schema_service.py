@@ -23,6 +23,7 @@ class ComfyUIWorkflowSchemaService:
 
         nodes = []
         inputs_by_node: dict[str, list[tuple[str, str]]] = {}
+        input_metadata_by_node: dict[str, dict[str, dict]] = {}
 
         for node_id, node in workflow.items():
             class_type = str(node.get("class_type", ""))
@@ -45,49 +46,101 @@ class ComfyUIWorkflowSchemaService:
                 }
             )
 
-            type_map = self._input_types(metadata)
+            metadata_map = self._input_metadata(metadata)
             choices = []
             for input_name in node.get("inputs", {}).keys():
-                input_type = type_map.get(input_name, "UNKNOWN")
+                input_info = metadata_map.get(
+                    str(input_name),
+                    {"type": "UNKNOWN", "options": []},
+                )
                 choices.append(
-                    (f"{input_name} · {input_type}", str(input_name))
+                    (
+                        f"{input_name} · {input_info['type']}",
+                        str(input_name),
+                    )
                 )
             inputs_by_node[str(node_id)] = choices
+            input_metadata_by_node[str(node_id)] = metadata_map
 
         nodes.sort(key=lambda item: self._node_sort_key(item["node_id"]))
         return {
             "nodes": nodes,
             "inputs_by_node": inputs_by_node,
+            "input_metadata_by_node": input_metadata_by_node,
             "warning": warning,
         }
 
-    def input_choices(self, workflow_path: Path, node_id: str | None) -> list[tuple[str, str]]:
+    def input_choices(
+        self,
+        workflow_path: Path,
+        node_id: str | None,
+    ) -> list[tuple[str, str]]:
         if not node_id:
             return []
         return self.inspect(workflow_path)["inputs_by_node"].get(str(node_id), [])
 
-    @staticmethod
-    def _input_types(metadata: dict) -> dict[str, str]:
-        result: dict[str, str] = {}
+    def combo_options(
+        self,
+        workflow_path: Path,
+        node_id: str | None,
+        input_name: str | None,
+    ) -> list[str]:
+        if not node_id or not input_name:
+            return []
+        inspected = self.inspect(workflow_path)
+        node_meta = inspected["input_metadata_by_node"].get(str(node_id), {})
+        return list(node_meta.get(str(input_name), {}).get("options", []))
+
+    def global_combo_options(self, input_name: str) -> list[str]:
+        """Collect COMBO values across all registered node classes."""
+        object_info = self.comfyui.object_info()
+        options: set[str] = set()
+        for metadata in object_info.values():
+            input_meta = self._input_metadata(metadata)
+            options.update(input_meta.get(input_name, {}).get("options", []))
+        return sorted(options, key=str.lower)
+
+    @classmethod
+    def _input_metadata(cls, metadata: dict) -> dict[str, dict]:
+        result: dict[str, dict] = {}
         input_section = metadata.get("input", {}) if isinstance(metadata, dict) else {}
         for group in ("required", "optional"):
             values = input_section.get(group, {})
             if not isinstance(values, dict):
                 continue
             for name, spec in values.items():
-                result[str(name)] = ComfyUIWorkflowSchemaService._type_label(spec)
+                result[str(name)] = {
+                    "type": cls._type_label(spec),
+                    "options": cls._combo_options_from_spec(spec),
+                }
         return result
 
-    @staticmethod
-    def _type_label(spec) -> str:
-        if isinstance(spec, list) and spec:
-            head = spec[0]
-            if isinstance(head, list):
-                return "COMBO"
-            return str(head)
-        if isinstance(spec, tuple) and spec:
+    @classmethod
+    def _type_label(cls, spec) -> str:
+        options = cls._combo_options_from_spec(spec)
+        if options:
+            return "COMBO"
+        if isinstance(spec, (list, tuple)) and spec:
             return str(spec[0])
         return str(spec) if spec else "UNKNOWN"
+
+    @staticmethod
+    def _combo_options_from_spec(spec) -> list[str]:
+        """Normalize legacy and explicit COMBO definitions."""
+        if not isinstance(spec, (list, tuple)) or not spec:
+            return []
+
+        head = spec[0]
+
+        if isinstance(head, list):
+            return [str(value) for value in head]
+
+        if str(head) == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict):
+            options = spec[1].get("options", [])
+            if isinstance(options, list):
+                return [str(value) for value in options]
+
+        return []
 
     @staticmethod
     def _load_workflow(path: Path) -> dict:
