@@ -277,6 +277,8 @@ data/
 - 複数Preset逐次実行
 - stop-on-error / continue-on-error
 - Queue状態表示
+- Preset Bundle / Asset Set
+- Asset SetからGeneration Queueへの1操作展開
 
 ## 9. 設計文書管理
 
