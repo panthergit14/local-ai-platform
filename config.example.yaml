@@ -12,6 +12,7 @@ paths:
   evaluation_outputs: outputs/evaluations
   characters: data/characters
   collected_text: knowledge/collected
+  workflow_templates: data/workflow_templates
 
 collector:
   provider: openverse
