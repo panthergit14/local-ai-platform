@@ -22,6 +22,7 @@ from local_ai.infrastructure.image_utils import (
 
 def safe_slug(value: str, max_length: int = 80) -> str:
     text = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in value)
+    text = text.strip("_-")
     return text[:max_length] or "collection"
 
 
