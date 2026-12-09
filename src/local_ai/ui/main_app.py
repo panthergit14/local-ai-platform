@@ -425,6 +425,8 @@ def launch_main_app(
         checkpoint_name,
         sampler_name,
         scheduler,
+        width,
+        height,
     ):
         seed_value = None if seed in (None, "") else int(seed)
         return backend.submit_template(
@@ -437,6 +439,8 @@ def launch_main_app(
             checkpoint_name or "",
             sampler_name or "",
             scheduler or "",
+            int(width),
+            int(height),
         )
 
     def best_of_n_template(
@@ -453,6 +457,12 @@ def launch_main_app(
         checkpoint_name,
         sampler_name,
         scheduler,
+        width,
+        height,
+        semantic_weight,
+        tag_weight,
+        preference_weight,
+        identity_weight,
     ):
         seed_value = None if seed in (None, "") else int(seed)
         return backend.best_of_n_template(
@@ -469,6 +479,12 @@ def launch_main_app(
             checkpoint_name or "",
             sampler_name or "",
             scheduler or "",
+            int(width),
+            int(height),
+            float(semantic_weight),
+            float(tag_weight),
+            float(preference_weight),
+            float(identity_weight),
         )
 
     def collect_images(query, limit):
@@ -1026,6 +1042,10 @@ def launch_main_app(
                 sampler_input,
                 scheduler_node,
                 scheduler_input,
+                width_node,
+                width_input,
+                height_node,
+                height_input,
                 template_status,
             ],
             queue=False,
@@ -1052,6 +1072,10 @@ def launch_main_app(
                 sampler_input,
                 scheduler_node,
                 scheduler_input,
+                width_node,
+                width_input,
+                height_node,
+                height_input,
                 template_nodes,
                 template_status,
             ],
@@ -1067,6 +1091,8 @@ def launch_main_app(
             (checkpoint_node, checkpoint_input),
             (sampler_node, sampler_input),
             (scheduler_node, scheduler_input),
+            (width_node, width_input),
+            (height_node, height_input),
         ):
             node_component.change(
                 update_binding_input,
@@ -1098,6 +1124,10 @@ def launch_main_app(
                 sampler_input,
                 scheduler_node,
                 scheduler_input,
+                width_node,
+                width_input,
+                height_node,
+                height_input,
             ],
             outputs=[template_edit, image_template, template_status],
         )
@@ -1125,6 +1155,10 @@ def launch_main_app(
                 sampler_input,
                 scheduler_node,
                 scheduler_input,
+                width_node,
+                width_input,
+                height_node,
+                height_input,
                 template_nodes,
                 template_status,
             ],
@@ -1140,6 +1174,67 @@ def launch_main_app(
                 writer_top_k,
             ],
             outputs=writer_output,
+        )
+
+        image_preset.change(
+            load_generation_preset,
+            inputs=image_preset,
+            outputs=[
+                image_preset_name,
+                image_character,
+                image_template,
+                image_checkpoint,
+                image_sampler,
+                image_scheduler,
+                image_width,
+                image_height,
+                image_positive,
+                image_negative,
+                image_seed_strategy,
+                image_seed,
+                image_count,
+                image_top_k,
+                image_required_tags,
+                image_semantic_weight,
+                image_tag_weight,
+                image_preference_weight,
+                image_identity_weight,
+                image_preset_status,
+            ],
+            queue=False,
+        )
+
+        preset_inputs = [
+            image_preset,
+            image_preset_name,
+            image_character,
+            image_template,
+            image_checkpoint,
+            image_sampler,
+            image_scheduler,
+            image_width,
+            image_height,
+            image_positive,
+            image_negative,
+            image_seed_strategy,
+            image_seed,
+            image_count,
+            image_top_k,
+            image_required_tags,
+            image_semantic_weight,
+            image_tag_weight,
+            image_preference_weight,
+            image_identity_weight,
+        ]
+        image_preset_save_new.click(
+            lambda *values: save_generation_preset(*values, False),
+            inputs=preset_inputs,
+            outputs=[image_preset, image_preset_status],
+        )
+        image_preset_update.click(
+            lambda *values: save_generation_preset(*values, True),
+            inputs=preset_inputs,
+            outputs=[image_preset, image_preset_status],
         )
 
         image_template.change(
@@ -1165,6 +1260,8 @@ def launch_main_app(
                 image_checkpoint,
                 image_sampler,
                 image_scheduler,
+                image_width,
+                image_height,
             ],
             outputs=image_status,
         )
@@ -1184,6 +1281,12 @@ def launch_main_app(
                 image_checkpoint,
                 image_sampler,
                 image_scheduler,
+                image_width,
+                image_height,
+                image_semantic_weight,
+                image_tag_weight,
+                image_preference_weight,
+                image_identity_weight,
             ],
             outputs=[image_status, image_gallery],
         )
