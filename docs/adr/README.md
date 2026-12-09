@@ -13,6 +13,7 @@
 7. [Live COMBO catalogs](0007-comfyui-live-combo-catalogs.md)
 8. [Generation Presets](0008-generation-presets.md)
 9. [Responsibility-based design docs and Generation Queue](0009-design-docs-and-generation-queue.md)
+10. [Preset Bundles as ordered references](0010-preset-bundles-as-ordered-references.md)
 
 ## Rule
 
