@@ -65,6 +65,67 @@ class MetadataStore:
                     return row
         return None
 
+    def reconcile(self, dataset_root: Path) -> dict[str, int]:
+        """Repair stale local paths/statuses by inspecting dataset directories."""
+        counts = {"unchanged": 0, "updated": 0, "missing": 0, "ambiguous": 0}
+        files_by_name: dict[str, list[Path]] = {}
+        if dataset_root.exists():
+            for candidate in dataset_root.rglob("*"):
+                if candidate.is_file() and candidate.suffix.lower() != ".txt":
+                    files_by_name.setdefault(candidate.name, []).append(candidate)
+
+        for manifest in sorted(self.metadata_root.glob("*.jsonl")):
+            rows = self._read_rows(manifest)
+            manifest_changed = False
+            for row in rows:
+                local_path = row.get("local_path")
+                if not local_path:
+                    counts["missing"] += 1
+                    continue
+
+                current = Path(local_path)
+                if current.exists():
+                    expected = self._status_from_path(current, dataset_root)
+                    if expected and row.get("status") != expected:
+                        row["status"] = expected
+                        row["last_updated_at"] = datetime.now(UTC).isoformat()
+                        manifest_changed = True
+                        counts["updated"] += 1
+                    else:
+                        counts["unchanged"] += 1
+                    continue
+
+                matches = files_by_name.get(current.name, [])
+                if len(matches) == 1:
+                    new_path = matches[0]
+                    row["local_path"] = _normalize_path(new_path)
+                    status = self._status_from_path(new_path, dataset_root)
+                    if status:
+                        row["status"] = status
+                    row["last_updated_at"] = datetime.now(UTC).isoformat()
+                    manifest_changed = True
+                    counts["updated"] += 1
+                elif len(matches) > 1:
+                    counts["ambiguous"] += 1
+                else:
+                    counts["missing"] += 1
+
+            if manifest_changed:
+                self._write_rows_atomic(manifest, rows)
+
+        return counts
+
+    @staticmethod
+    def _status_from_path(path: Path, dataset_root: Path) -> str | None:
+        try:
+            relative = path.resolve().relative_to(dataset_root.resolve())
+        except ValueError:
+            try:
+                relative = path.relative_to(dataset_root)
+            except ValueError:
+                return None
+        return relative.parts[0] if relative.parts else None
+
     @staticmethod
     def _read_rows(path: Path) -> list[dict]:
         rows: list[dict] = []
