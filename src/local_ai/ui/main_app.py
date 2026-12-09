@@ -815,6 +815,12 @@ def launch_main_app(
                 lora_model_input,
                 lora_clip_node,
                 lora_clip_input,
+                checkpoint_node,
+                checkpoint_input,
+                sampler_node,
+                sampler_input,
+                scheduler_node,
+                scheduler_input,
                 template_status,
             ],
             queue=False,
@@ -835,6 +841,12 @@ def launch_main_app(
                 lora_model_input,
                 lora_clip_node,
                 lora_clip_input,
+                checkpoint_node,
+                checkpoint_input,
+                sampler_node,
+                sampler_input,
+                scheduler_node,
+                scheduler_input,
                 template_nodes,
                 template_status,
             ],
@@ -847,6 +859,9 @@ def launch_main_app(
             (lora_name_node, lora_name_input),
             (lora_model_node, lora_model_input),
             (lora_clip_node, lora_clip_input),
+            (checkpoint_node, checkpoint_input),
+            (sampler_node, sampler_input),
+            (scheduler_node, scheduler_input),
         ):
             node_component.change(
                 update_binding_input,
@@ -872,6 +887,12 @@ def launch_main_app(
                 lora_model_input,
                 lora_clip_node,
                 lora_clip_input,
+                checkpoint_node,
+                checkpoint_input,
+                sampler_node,
+                sampler_input,
+                scheduler_node,
+                scheduler_input,
             ],
             outputs=[template_edit, image_template, template_status],
         )
@@ -893,6 +914,12 @@ def launch_main_app(
                 lora_model_input,
                 lora_clip_node,
                 lora_clip_input,
+                checkpoint_node,
+                checkpoint_input,
+                sampler_node,
+                sampler_input,
+                scheduler_node,
+                scheduler_input,
                 template_nodes,
                 template_status,
             ],
@@ -910,6 +937,17 @@ def launch_main_app(
             outputs=writer_output,
         )
 
+        image_template.change(
+            image_combo_updates,
+            inputs=image_template,
+            outputs=[
+                image_checkpoint,
+                image_sampler,
+                image_scheduler,
+            ],
+            queue=False,
+        )
+
         image_submit.click(
             submit_template,
             inputs=[
@@ -919,6 +957,9 @@ def launch_main_app(
                 image_negative,
                 image_seed_strategy,
                 image_seed,
+                image_checkpoint,
+                image_sampler,
+                image_scheduler,
             ],
             outputs=image_status,
         )
@@ -935,6 +976,9 @@ def launch_main_app(
                 image_required_tags,
                 image_seed_strategy,
                 image_seed,
+                image_checkpoint,
+                image_sampler,
+                image_scheduler,
             ],
             outputs=[image_status, image_gallery],
         )
