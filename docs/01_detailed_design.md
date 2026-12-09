@@ -663,3 +663,183 @@ Phase 2は以下を満たした時点で完了とする。
 - SQLite local RAG
 - RAG index / ask CLI
 - optional ML依存が通常CIを壊さない
+
+
+---
+
+# Phase 3 詳細設計: Metadata同期・Review UI・Training Run・生成評価
+
+## 29. Metadataを状態の正本として扱う
+
+Phase 1/2では収集時にJSONLへprovenanceを保存していたが、その後の
+`raw -> review -> gold/rejected` の移動で `local_path/status` が古くなる可能性がある。
+
+Phase 3では `MetadataStore` を導入し、ファイル移動を伴う処理は必ずmetadata更新を同一操作として行う。
+
+### 更新対象
+
+- local_path
+- status
+- rejection_reason
+- reviewed_at
+- review_decision
+- semantic_score
+- evaluation_score
+- last_updated_at
+
+### 方針
+
+- 既存JSONL形式を維持する
+- 1回の更新では対象manifestを一時ファイルへ書き、置換する
+- 一致キーは原則 `local_path`、補助的に `id`
+- 更新不能でも画像ファイルを勝手に削除しない
+- 将来SQLite metadata backendへ置換できるようRepository化可能な責務に保つ
+
+## 30. Review UI
+
+初期UIはローカル専用Gradioアプリとする。
+
+理由:
+- 画像Galleryと選択イベントを標準で持つ
+- Pythonのみで構築できる
+- ローカル開発用途では十分
+- UI層をApplication Serviceから分離できる
+
+### 機能
+
+- review配下のcollection選択
+- 画像Gallery表示
+- 画像選択
+- 現在のsidecar caption表示・編集
+- Approve -> goldへ移動
+- Reject -> rejected/manualへ移動
+- Skip
+- Refresh
+
+### 重要ルール
+
+Review UIは人間判断のUIであり、自動評価結果は参考情報に留める。
+Approve操作だけが `gold` へ昇格できる。
+
+## 31. Training Run Registry
+
+学習処理を単なるsubprocess実行ではなく、run単位で追跡する。
+
+### TrainingRun
+
+```text
+run_id
+status
+created_at
+started_at
+finished_at
+dataset_config
+base_model
+output_dir
+output_name
+trainer
+command
+exit_code
+notes
+```
+
+### Status
+
+- queued
+- running
+- succeeded
+- failed
+- cancelled
+
+### Storage
+
+初期実装はSQLite。
+
+```text
+data/runs.sqlite3
+```
+
+### CLI
+
+```text
+local-ai train ...
+local-ai runs
+local-ai run-show <run_id>
+```
+
+既存trainコマンドはregistryを経由してrunを作成し、
+開始・終了・exit codeを記録する。
+
+## 32. Generated Image Evaluation
+
+生成物の自動評価は「絶対的な正解判定」ではなく、再生成・再学習候補を絞るための補助スコアとする。
+
+初期評価器:
+
+1. OpenCLIP prompt relevance
+2. optional reference-image perceptual similarity
+3. optional WD tags requirement
+
+Phase 3の最小実装ではOpenCLIP prompt relevanceを必須評価として用いる。
+
+### EvaluationRecord
+
+```text
+image_path
+prompt
+semantic_score
+passed
+threshold
+evaluated_at
+```
+
+結果はJSONLで保存する。
+
+```text
+outputs/evaluations/<run-or-folder>.jsonl
+```
+
+### CLI
+
+```text
+local-ai evaluate-generated <folder> "<prompt>" [--threshold N]
+```
+
+pass/failに応じてファイルを自動移動するオプションは初期値OFFとする。
+評価結果を失わず、人間が判断できる状態を優先する。
+
+## 33. Generate -> Evaluate Loop
+
+ComfyUIの生成処理と評価処理を連結するためのApplication Serviceを用意する。
+
+初期ループ:
+
+```text
+ComfyUI workflow submit
+  -> prompt_id
+  -> poll history
+  -> output image paths/metadata取得
+  -> local output directoryを評価
+  -> evaluation manifest作成
+```
+
+ComfyUIの出力ファイルがローカル共有ディレクトリにある前提で、
+Phase 3では「workflow送信後に指定output folderを評価」する方式を採用する。
+
+将来:
+- WebSocket進捗
+- prompt_id単位のoutput取得
+- 自動再生成
+- best-of-N
+- training feedback
+を追加する。
+
+## 34. Phase 3 Acceptance Criteria
+
+- raw/review/gold/rejected移動時にmetadata path/statusが同期する
+- Review UIでapprove/rejectとcaption編集ができる
+- trainがrun registryへ状態を記録する
+- runs/run-showで履歴確認できる
+- generated folderをOpenCLIPで評価しmanifest保存できる
+- 自動評価だけでgoldや学習データへ昇格しない
+- 既存CIが成功する
