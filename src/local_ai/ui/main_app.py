@@ -392,6 +392,101 @@ def launch_main_app(
             f"Saved preset: {preset['name']} ({preset['preset_id']})",
         )
 
+    def bundle_choices():
+        return backend.preset_bundle_choices()
+
+    def bundle_dropdown(value: str | None = None):
+        return gr.Dropdown(choices=bundle_choices(), value=value)
+
+    def bundle_rows(preset_ids):
+        rows = []
+        for index, preset_id in enumerate(preset_ids or [], start=1):
+            preset = backend.get_generation_preset(preset_id)
+            name = preset.get("name", preset_id) if preset else f"MISSING: {preset_id}"
+            rows.append([index, name, preset_id])
+        return rows
+
+    def load_preset_bundle(bundle_id: str | None):
+        bundle = backend.get_preset_bundle(bundle_id)
+        if not bundle:
+            return "", "", "", "", [], [], "No Asset Set selected."
+        preset_ids = list(bundle.get("preset_ids", []))
+        missing = [
+            preset_id
+            for preset_id in preset_ids
+            if backend.get_generation_preset(preset_id) is None
+        ]
+        status = f"Loaded Asset Set: {bundle.get('name', '')}"
+        if missing:
+            status += " | missing presets: " + ", ".join(missing)
+        return (
+            bundle.get("name", ""),
+            bundle.get("description", ""),
+            bundle.get("category", ""),
+            ", ".join(bundle.get("tags", [])),
+            bundle_rows(preset_ids),
+            preset_ids,
+            status,
+        )
+
+    def add_bundle_preset(preset_ids, preset_id):
+        values = list(preset_ids or [])
+        if preset_id:
+            values.append(preset_id)
+        return bundle_rows(values), values
+
+    def select_bundle_row(evt: gr.SelectData):
+        index = evt.index[0] if isinstance(evt.index, tuple) else evt.index
+        return int(index) if isinstance(index, int) else -1
+
+    def move_bundle_preset(preset_ids, selected_index, direction):
+        values = list(preset_ids or [])
+        index = int(selected_index)
+        target = index + int(direction)
+        if (
+            index < 0
+            or index >= len(values)
+            or target < 0
+            or target >= len(values)
+        ):
+            return bundle_rows(values), values, index
+        values[index], values[target] = values[target], values[index]
+        return bundle_rows(values), values, target
+
+    def remove_bundle_preset(preset_ids, selected_index):
+        values = list(preset_ids or [])
+        index = int(selected_index)
+        if 0 <= index < len(values):
+            values.pop(index)
+        return bundle_rows(values), values, -1
+
+    def save_preset_bundle(
+        bundle_id,
+        name,
+        description,
+        category,
+        tags,
+        preset_ids,
+        update_existing,
+    ):
+        target_id = bundle_id if update_existing else None
+        bundle = backend.save_preset_bundle(
+            bundle_id=target_id,
+            name=name,
+            description=description,
+            category=category,
+            tags_text=tags,
+            preset_ids=list(preset_ids or []),
+        )
+        update = bundle_dropdown(bundle["bundle_id"])
+        return update, f"Saved Asset Set: {bundle['name']} ({bundle['bundle_id']})"
+
+    def enqueue_preset_bundle(bundle_id):
+        if not bundle_id:
+            return "Select an Asset Set.", backend.generation_queue_rows()
+        status = backend.enqueue_preset_bundle(bundle_id)
+        return status, backend.generation_queue_rows()
+
     def image_combo_updates(template_id: str | None):
         return (
             gr.Dropdown(
@@ -587,6 +682,7 @@ def launch_main_app(
     initial_characters = character_choices()
     initial_templates = template_choices()
     initial_presets = preset_choices()
+    initial_bundles = bundle_choices()
     initial_categories, initial_purposes, initial_tags = (
         backend.generation_preset_filter_values()
     )
@@ -938,6 +1034,60 @@ def launch_main_app(
                 image_gallery = gr.Gallery(
                     label="Selected top candidates",
                     columns=4,
+                )
+
+            with gr.Tab("Asset Sets"):
+                gr.Markdown(
+                    "Generation Presetの順序付きセットを保存し、1操作でQueueへ展開します。"
+                )
+                asset_bundle = gr.Dropdown(
+                    choices=initial_bundles,
+                    value=None,
+                    label="Asset Set",
+                )
+                with gr.Row():
+                    asset_name = gr.Textbox(label="Name")
+                    asset_category = gr.Textbox(
+                        label="Category",
+                        placeholder="character-assets / npc-assets ...",
+                    )
+                    asset_tags = gr.Textbox(
+                        label="Tags",
+                        placeholder="character, full-set ...",
+                    )
+                asset_description = gr.Textbox(
+                    label="Description",
+                    lines=3,
+                )
+                with gr.Row():
+                    asset_add_preset = gr.Dropdown(
+                        choices=initial_presets,
+                        value=None,
+                        label="Preset to add",
+                    )
+                    asset_add_button = gr.Button("Add Preset")
+                asset_preset_ids = gr.State([])
+                asset_selected_index = gr.State(-1)
+                asset_table = gr.Dataframe(
+                    headers=["order", "preset", "preset_id"],
+                    datatype=["number", "str", "str"],
+                    interactive=False,
+                    label="Ordered presets",
+                )
+                with gr.Row():
+                    asset_up = gr.Button("Move Up")
+                    asset_down = gr.Button("Move Down")
+                    asset_remove = gr.Button("Remove")
+                with gr.Row():
+                    asset_save_new = gr.Button("Save as new")
+                    asset_update = gr.Button("Update selected")
+                    asset_enqueue = gr.Button(
+                        "Add Asset Set to Queue",
+                        variant="primary",
+                    )
+                asset_status = gr.Textbox(
+                    label="Asset Set status",
+                    interactive=False,
                 )
 
             with gr.Tab("Generation Queue"):
@@ -1408,6 +1558,74 @@ def launch_main_app(
                 image_identity_weight,
             ],
             outputs=[image_status, image_gallery],
+        )
+
+        asset_bundle.change(
+            load_preset_bundle,
+            inputs=asset_bundle,
+            outputs=[
+                asset_name,
+                asset_description,
+                asset_category,
+                asset_tags,
+                asset_table,
+                asset_preset_ids,
+                asset_status,
+            ],
+            queue=False,
+        )
+        asset_add_button.click(
+            add_bundle_preset,
+            inputs=[asset_preset_ids, asset_add_preset],
+            outputs=[asset_table, asset_preset_ids],
+            queue=False,
+        )
+        asset_table.select(
+            select_bundle_row,
+            outputs=asset_selected_index,
+            queue=False,
+        )
+        asset_up.click(
+            lambda ids, index: move_bundle_preset(ids, index, -1),
+            inputs=[asset_preset_ids, asset_selected_index],
+            outputs=[asset_table, asset_preset_ids, asset_selected_index],
+            queue=False,
+        )
+        asset_down.click(
+            lambda ids, index: move_bundle_preset(ids, index, 1),
+            inputs=[asset_preset_ids, asset_selected_index],
+            outputs=[asset_table, asset_preset_ids, asset_selected_index],
+            queue=False,
+        )
+        asset_remove.click(
+            remove_bundle_preset,
+            inputs=[asset_preset_ids, asset_selected_index],
+            outputs=[asset_table, asset_preset_ids, asset_selected_index],
+            queue=False,
+        )
+
+        asset_save_inputs = [
+            asset_bundle,
+            asset_name,
+            asset_description,
+            asset_category,
+            asset_tags,
+            asset_preset_ids,
+        ]
+        asset_save_new.click(
+            lambda *values: save_preset_bundle(*values, False),
+            inputs=asset_save_inputs,
+            outputs=[asset_bundle, asset_status],
+        )
+        asset_update.click(
+            lambda *values: save_preset_bundle(*values, True),
+            inputs=asset_save_inputs,
+            outputs=[asset_bundle, asset_status],
+        )
+        asset_enqueue.click(
+            enqueue_preset_bundle,
+            inputs=asset_bundle,
+            outputs=[asset_status, queue_table],
         )
 
         for filter_component in (
