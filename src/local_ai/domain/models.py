@@ -42,3 +42,12 @@ class TrainingRequest:
     base_model: str | None = None
     mixed_precision: str = "bf16"
     extra_args: tuple[str, ...] = ()
+
+
+@dataclass(slots=True)
+class StoredChunk:
+    source: str
+    chunk_index: int
+    content: str
+    embedding: list[float]
+    score: float | None = None
