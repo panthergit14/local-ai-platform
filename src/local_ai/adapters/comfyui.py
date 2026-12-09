@@ -16,6 +16,19 @@ class ComfyUIAdapter:
         except requests.RequestException:
             return False
 
+    def object_info(self, node_class: str | None = None) -> dict:
+        """Return live node metadata from ComfyUI."""
+        suffix = f"/{node_class}" if node_class else ""
+        response = requests.get(
+            f"{self.base_url}/object_info{suffix}",
+            timeout=30,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise RuntimeError("ComfyUI /object_info returned a non-object payload.")
+        return payload
+
     def submit(self, workflow: dict) -> dict:
         payload = workflow if "prompt" in workflow else {"prompt": workflow}
         response = requests.post(
