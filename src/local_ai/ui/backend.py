@@ -1,0 +1,445 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from local_ai.adapters.comfyui import ComfyUIAdapter
+from local_ai.adapters.ollama import OllamaAdapter
+from local_ai.adapters.ollama_embedding import OllamaEmbeddingAdapter
+from local_ai.adapters.openclip_filter import OpenCLIPSemanticFilter
+from local_ai.adapters.openverse import OpenverseAdapter
+from local_ai.adapters.sd_scripts import SdScriptsAdapter
+from local_ai.adapters.web_text_collector import WebTextCollector
+from local_ai.adapters.wd_tagger import WDTaggerAdapter
+from local_ai.application.best_of_n_service import BestOfNService
+from local_ai.application.character_identity_service import CharacterIdentityService
+from local_ai.application.character_writer_service import CharacterWriterService
+from local_ai.application.collect_service import CollectService, DedupService
+from local_ai.application.image_service import ImageService
+from local_ai.application.manual_review_service import ManualReviewService
+from local_ai.application.preference_service import PreferenceService
+from local_ai.application.preparation_service import (
+    ReviewService,
+    SemanticFilterService,
+    SidecarService,
+)
+from local_ai.application.rag_service import RagService
+from local_ai.application.ranking_service import CompositeRankingService
+from local_ai.application.text_collection_service import TextCollectionService
+from local_ai.application.training_service import TrainingService
+from local_ai.domain.models import TrainingRequest
+from local_ai.infrastructure.character_store import CharacterProfileStore
+from local_ai.infrastructure.feedback_store import FeedbackStore
+from local_ai.infrastructure.image_utils import IMAGE_SUFFIXES
+from local_ai.infrastructure.metadata_store import MetadataStore
+from local_ai.infrastructure.run_registry import TrainingRunRegistry
+from local_ai.infrastructure.sqlite_vector_store import SQLiteVectorStore
+
+
+class GuiBackend:
+    """Application facade used by the local Gradio UI."""
+
+    def __init__(self, config: dict) -> None:
+        self.config = config
+        paths = config["paths"]
+        self.dataset_root = Path(paths["datasets"])
+        self.metadata = MetadataStore(Path(paths["metadata"]))
+        self.characters = CharacterProfileStore(Path(paths["characters"]))
+        self.feedback = FeedbackStore(Path(paths["feedback_database"]))
+        self.runs = TrainingRunRegistry(Path(paths["runs_database"]))
+
+        self._clip: OpenCLIPSemanticFilter | None = None
+        self._tagger: WDTaggerAdapter | None = None
+
+    def writer(self) -> OllamaAdapter:
+        cfg = self.config["writer"]
+        return OllamaAdapter(
+            base_url=cfg["base_url"],
+            model=cfg["model"],
+            temperature=float(cfg.get("temperature", 0.8)),
+            num_ctx=int(cfg.get("num_ctx", 8192)),
+        )
+
+    def clip(self) -> OpenCLIPSemanticFilter:
+        if self._clip is None:
+            cfg = self.config["semantic_filter"]
+            self._clip = OpenCLIPSemanticFilter(
+                model_name=str(cfg.get("model_name", "ViT-B-32")),
+                pretrained=str(cfg.get("pretrained", "laion2b_s34b_b79k")),
+                device=str(cfg.get("device", "auto")),
+            )
+        return self._clip
+
+    def tagger(self) -> WDTaggerAdapter:
+        if self._tagger is None:
+            cfg = self.config["tagger"]
+            self._tagger = WDTaggerAdapter(
+                model_repo=str(
+                    cfg.get(
+                        "model_repo",
+                        "SmilingWolf/wd-eva02-large-tagger-v3",
+                    )
+                ),
+                general_threshold=float(cfg.get("general_threshold", 0.35)),
+                character_threshold=float(cfg.get("character_threshold", 0.85)),
+            )
+        return self._tagger
+
+    def dashboard(self) -> str:
+        writer_ok = self.writer().health()
+        image_ok = ComfyUIAdapter(self.config["image"]["base_url"]).health()
+        trainer = SdScriptsAdapter(
+            Path(self.config["paths"]["sd_scripts"]),
+            str(self.config["training"].get("python", "python")),
+        )
+
+        review_count = self._count_images(self.dataset_root / "review")
+        gold_count = self._count_images(self.dataset_root / "gold")
+        feedback = self.feedback.stats()
+        runs = self.runs.list(limit=1000)
+
+        return (
+            f"Ollama: {'OK' if writer_ok else 'NOT REACHABLE'}\n"
+            f"ComfyUI: {'OK' if image_ok else 'NOT REACHABLE'}\n"
+            f"sd-scripts: {'OK' if trainer.exists() else 'NOT INSTALLED'}\n"
+            f"Characters: {len(self.characters.list())}\n"
+            f"Review images: {review_count}\n"
+            f"Gold images: {gold_count}\n"
+            f"Training runs: {len(runs)}\n"
+            f"Feedback approved/rejected: "
+            f"{feedback.get('approved', 0)}/{feedback.get('rejected', 0)}"
+        )
+
+    def character_choices(self) -> list[tuple[str, str]]:
+        return [
+            (profile["name"], profile["character_id"])
+            for profile in self.characters.list()
+        ]
+
+    def get_character(self, character_id: str | None) -> dict | None:
+        if not character_id:
+            return None
+        return self.characters.get(character_id)
+
+    def save_character(
+        self,
+        character_id: str | None,
+        name: str,
+        description: str,
+        generation_prompt: str,
+        negative_prompt: str,
+        notes: str,
+    ) -> dict:
+        return self.characters.upsert(
+            character_id=character_id or None,
+            name=name,
+            description=description,
+            generation_prompt=generation_prompt,
+            negative_prompt=negative_prompt,
+            notes=notes,
+        )
+
+    def add_character_references(
+        self,
+        character_id: str,
+        files: list[str] | None,
+    ) -> list[str]:
+        return self.characters.add_references(character_id, files or [])
+
+    def generate_text(
+        self,
+        prompt: str,
+        character_id: str | None = None,
+        use_rag: bool = false,
+        top_k: int = 5,
+    ) -> str:
+        character = self.get_character(character_id)
+        if use_rag:
+            service = self.rag_service()
+            question = prompt
+            if character:
+                question = (
+                    f"CHARACTER PROFILE\n{character}\n\n"
+                    f"USER REQUEST\n{prompt}"
+                )
+            answer, _ = service.ask(question, top_k=top_k)
+            return answer
+
+        return CharacterWriterService(self.writer()).generate(
+            prompt,
+            character=character,
+        )
+
+    def rag_service(self) -> RagService:
+        cfg = self.config["rag"]
+        embedder = OllamaEmbeddingAdapter(
+            base_url=self.config["writer"]["base_url"],
+            model=str(cfg.get("embedding_model", "qwen3-embedding:0.6b")),
+        )
+        store = SQLiteVectorStore(Path(self.config["paths"]["rag_database"]))
+        return RagService(
+            embedder=embedder,
+            store=store,
+            writer=self.writer(),
+            chunk_chars=int(cfg.get("chunk_chars", 1800)),
+            overlap_chars=int(cfg.get("overlap_chars", 200)),
+        )
+
+    def collect_images(self, query: str, limit: int) -> tuple[str, Path]:
+        cfg = self.config["collector"]
+        source = OpenverseAdapter(
+            timeout_seconds=int(cfg.get("timeout_seconds", 30)),
+            user_agent=str(cfg.get("user_agent", "local-ai-platform/0.1")),
+        )
+        service = CollectService(
+            source=source,
+            dataset_root=self.dataset_root,
+            metadata_root=Path(self.config["paths"]["metadata"]),
+            timeout_seconds=int(cfg.get("timeout_seconds", 30)),
+            user_agent=str(cfg.get("user_agent", "local-ai-platform/0.1")),
+        )
+        accepted, failed, output = service.collect(
+            query=query,
+            limit=limit,
+            min_width=int(cfg.get("min_width", 768)),
+            min_height=int(cfg.get("min_height", 768)),
+        )
+        return f"raw={accepted}, failed/rejected={failed}, output={output}", output
+
+    def prepare_images(
+        self,
+        folder: str,
+        query: str,
+        threshold: float | None,
+        generate_tags: bool,
+    ) -> str:
+        target = Path(folder)
+        dedup = DedupService(
+            rejected_dir=self.dataset_root / "rejected" / "duplicates",
+            threshold=int(
+                self.config["collector"].get("dedup", {}).get("phash_distance", 5)
+            ),
+            metadata=self.metadata,
+        )
+        kept, duplicates = dedup.run(target)
+
+        semantic_cfg = self.config["semantic_filter"]
+        semantic = SemanticFilterService(
+            scorer=self.clip(),
+            rejected_dir=self.dataset_root / "rejected" / "semantic",
+            threshold=(
+                float(semantic_cfg.get("threshold", 0.60))
+                if threshold is None
+                else threshold
+            ),
+            metadata=self.metadata,
+        )
+        kept_semantic, semantic_rejected = semantic.run(target, query)
+
+        tagged = 0
+        if generate_tags:
+            tagged = SidecarService(tagger=self.tagger()).tag_folder(target)
+
+        return (
+            f"dedup kept={kept}, duplicates={duplicates}; "
+            f"semantic kept={kept_semantic}, rejected={semantic_rejected}; "
+            f"tagged={tagged}"
+        )
+
+    def move_to_review(self, folder: str) -> str:
+        moved, destination = ReviewService(
+            review_root=self.dataset_root / "review",
+            metadata=self.metadata,
+        ).promote(Path(folder))
+        return f"moved={moved}, destination={destination}"
+
+    def collect_text(self, urls_text: str, index_after: bool = False) -> str:
+        urls = [line.strip() for line in urls_text.splitlines() if line.strip()]
+        collector = TextCollectionService(
+            WebTextCollector(Path(self.config["paths"]["collected_text"]))
+        )
+        paths = collector.collect_urls(urls)
+        if index_after and paths:
+            self.rag_service().index(Path(self.config["paths"]["collected_text"]))
+        return "\n".join(str(path) for path in paths)
+
+    def submit_workflow(self, workflow_path: str) -> str:
+        result = ImageService(
+            ComfyUIAdapter(self.config["image"]["base_url"])
+        ).submit_file(Path(workflow_path))
+        return str(result)
+
+    def best_of_n(
+        self,
+        workflow_path: str,
+        output_folder: str,
+        prompt: str,
+        character_id: str | None,
+        count: int,
+        top_k: int,
+        required_tags_text: str,
+    ) -> tuple[str, list[str]]:
+        best_cfg = self.config["image"].get("best_of_n", {})
+        clip = self.clip()
+
+        character = self.get_character(character_id)
+        identity = None
+        if character:
+            references = [
+                Path(path)
+                for path in character.get("reference_images", [])
+            ]
+            identity = CharacterIdentityService(clip, references)
+            if character.get("generation_prompt"):
+                prompt = f"{prompt}, {character['generation_prompt']}".strip(", ")
+
+        preference = PreferenceService(clip, self.feedback)
+        ranking = CompositeRankingService(
+            semantic=clip,
+            tagger=self.tagger(),
+            preference=preference,
+            identity=identity,
+            semantic_weight=float(best_cfg.get("semantic_weight", 0.50)),
+            tag_weight=float(best_cfg.get("tag_weight", 0.15)),
+            preference_weight=float(best_cfg.get("preference_weight", 0.15)),
+            identity_weight=float(best_cfg.get("identity_weight", 0.20)),
+        )
+        service = BestOfNService(
+            generator=ComfyUIAdapter(self.config["image"]["base_url"]),
+            ranking=ranking,
+            evaluation_root=Path(self.config["paths"]["evaluation_outputs"]),
+            review_root=self.dataset_root / "review",
+        )
+        required_tags = [
+            item.strip()
+            for item in required_tags_text.replace("\n", ",").split(",")
+            if item.strip()
+        ]
+        ranked, manifest, review_folder = service.run(
+            workflow_path=Path(workflow_path),
+            output_folder=Path(output_folder),
+            prompt=prompt,
+            count=int(count),
+            top_k=int(top_k),
+            required_tags=required_tags,
+            timeout_seconds=float(
+                self.config["image"].get("generation_timeout_seconds", 300)
+            ),
+            poll_seconds=float(
+                self.config["image"].get("generation_poll_seconds", 1)
+            ),
+            settle_seconds=float(
+                self.config["image"].get("generation_settle_seconds", 2)
+            ),
+        )
+        lines = [
+            (
+                f"#{item['rank']} total={item['total_score']:.4f} "
+                f"identity={item['identity_score']:.4f} "
+                f"semantic={item['semantic_score']:.4f} "
+                f"tags={item['tag_score']:.4f} "
+                f"preference={item['preference_score']:.4f}"
+            )
+            for item in ranked
+        ]
+        summary = (
+            "\n".join(lines)
+            + f"\nmanifest={manifest}\nreview={review_folder}"
+        )
+        selected = [
+            item["review_path"]
+            for item in ranked
+            if item.get("selected") and item.get("review_path")
+        ]
+        return summary, selected
+
+    def review_collections(self) -> list[str]:
+        root = self.dataset_root / "review"
+        if not root.exists():
+            return []
+        return sorted(path.name for path in root.iterdir() if path.is_dir())
+
+    def review_images(self, collection: str | None) -> list[str]:
+        if not collection:
+            return []
+        folder = self.dataset_root / "review" / collection
+        if not folder.exists():
+            return []
+        return [
+            str(path)
+            for path in sorted(folder.iterdir())
+            if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
+        ]
+
+    def review_caption(self, image_path: str | None) -> str:
+        if not image_path:
+            return ""
+        path = Path(image_path).with_suffix(".txt")
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def approve_review(self, image_path: str, caption: str) -> str:
+        service = ManualReviewService(
+            gold_root=self.dataset_root / "gold",
+            rejected_root=self.dataset_root / "rejected",
+            metadata=self.metadata,
+            feedback=self.feedback,
+        )
+        return str(service.approve(Path(image_path), caption))
+
+    def reject_review(self, image_path: str, caption: str) -> str:
+        service = ManualReviewService(
+            gold_root=self.dataset_root / "gold",
+            rejected_root=self.dataset_root / "rejected",
+            metadata=self.metadata,
+            feedback=self.feedback,
+        )
+        return str(service.reject(Path(image_path), caption))
+
+    def train(
+        self,
+        dataset_config: str,
+        base_model: str,
+        output_name: str,
+    ) -> str:
+        trainer = SdScriptsAdapter(
+            Path(self.config["paths"]["sd_scripts"]),
+            str(self.config["training"].get("python", "python")),
+        )
+        service = TrainingService(
+            trainer,
+            registry=self.runs,
+            trainer_name="sd-scripts",
+        )
+        request = TrainingRequest(
+            dataset_config=Path(dataset_config).resolve(),
+            output_dir=Path(self.config["paths"]["training_outputs"]).resolve(),
+            output_name=output_name,
+            base_model=base_model or None,
+            mixed_precision=str(
+                self.config["training"].get("mixed_precision", "bf16")
+            ),
+        )
+        run_id, exit_code = service.run_tracked(request)
+        return f"run_id={run_id}, exit_code={exit_code}"
+
+    def run_rows(self, limit: int = 30) -> list[list[str]]:
+        rows = []
+        for run in self.runs.list(limit=limit):
+            rows.append(
+                [
+                    str(run["run_id"]),
+                    str(run["status"]),
+                    str(run["created_at"]),
+                    str(run["output_name"]),
+                ]
+            )
+        return rows
+
+    @staticmethod
+    def _count_images(root: Path) -> int:
+        if not root.exists():
+            return 0
+        return sum(
+            1
+            for path in root.rglob("*")
+            if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
+        )
