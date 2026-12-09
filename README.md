@@ -677,3 +677,99 @@ Scheduler override  ▼
 - [x] template-specific COMBO choices
 - [x] Image Generation override dropdowns
 - [x] runtime checkpoint/sampler/scheduler injection
+
+
+## Generation Presets
+
+Image Generationタブで、Character・Workflow・Checkpoint・Sampler・Scheduler・解像度・Best-of-N・評価条件をPresetとして保存できます。
+
+用途例:
+
+- キャラクター通常立ち絵
+- 戦闘顔グラ
+- 歩行スプライト
+- NPC立ち絵
+- 背景素材
+
+Presetに保存される主な項目:
+
+- Character Profile
+- Workflow Template
+- Checkpoint
+- Sampler
+- Scheduler
+- Width / Height
+- Additional positive / negative prompt
+- Seed strategy / seed
+- Candidate count
+- Top-k
+- Required tags
+- Semantic / Tag / Preference / Identity weights
+
+GUIではImage Generation上部の **Generation Preset** から選択すると、これらが一括で復元されます。復元後に個別値を変更してもPresetは自動上書きされません。
+
+### Save as new / Update selected
+
+- **Save as new**: 現在の生成条件から新しいPresetを作成
+- **Update selected**: 選択中Presetを現在値で更新
+
+CharacterのLoRAはPresetに複製せず、Character Profile側を正本として参照します。LoRAを差し替えた場合、同じCharacterを使うPresetは次回生成から新しいLoRA設定を利用します。
+
+### Resolution injection
+
+標準的な `EmptyLatentImage` など、`width` / `height` inputを持つlatent nodeをWorkflow Template解析時に自動検出します。
+
+ComfyUIのAPI-format Workflowでは、たとえば次のように解像度がnode inputとして保存されます。
+
+```json
+{
+  "5": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": 832,
+      "height": 1216,
+      "batch_size": 1
+    }
+  }
+}
+```
+
+PresetのWidth / Heightは実行時Workflowへ注入されます。
+
+### Preset-specific ranking
+
+用途ごとにBest-of-Nの評価比率も保存できます。
+
+例: 顔グラ
+
+```text
+Semantic   0.30
+Tags       0.15
+Preference 0.15
+Identity   0.40
+```
+
+例: 衣装資料
+
+```text
+Semantic   0.45
+Tags       0.35
+Preference 0.10
+Identity   0.10
+```
+
+無効な評価軸はCompositeRankingService内で除外され、残りのweightが再正規化されます。
+
+### Phase 9
+
+- [x] GenerationPreset store
+- [x] Preset create/update/load
+- [x] Character / Workflow reference
+- [x] checkpoint / sampler / scheduler persistence
+- [x] width / height workflow bindings
+- [x] resolution runtime injection
+- [x] candidate count / top-k persistence
+- [x] required-tag persistence
+- [x] four ranking-weight persistence
+- [x] preset-specific Best-of-N ranking
+- [x] Character LoRA remains profile-owned
