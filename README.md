@@ -773,3 +773,83 @@ Identity   0.10
 - [x] four ranking-weight persistence
 - [x] preset-specific Best-of-N ranking
 - [x] Character LoRA remains profile-owned
+
+
+## Generation Queue
+
+Generation Presetは `category / purpose / tags` で整理できます。
+
+例:
+
+```text
+Preset: Character normal portrait
+category: portrait
+purpose: normal
+tags: character, asset-set
+
+Preset: Character battle face
+category: face
+purpose: battle
+tags: character, asset-set
+
+Preset: Character walk sprite
+category: sprite
+purpose: walk
+tags: character, asset-set
+```
+
+統合GUIの **Generation Queue** タブではcategory / purpose / tagsでPresetを絞り込み、複数選択してQueueへ追加できます。
+
+```text
+Presets
+  1. normal portrait
+  2. battle face
+  3. walk sprite
+     ↓
+Generation Queue
+     ↓
+1 -> 2 -> 3
+```
+
+Queueは `data/generation_queue.sqlite3` に永続化されます。
+
+各itemは:
+
+- queued
+- running
+- succeeded
+- failed
+- cancelled
+
+の状態を持ちます。
+
+実行時はPresetごとに現在のCharacter ProfileとWorkflow Templateを読み直し、Preset固有のcheckpoint / sampler / scheduler / resolution / Best-of-N / ranking weightsで生成します。
+
+1件失敗した場合は既定では次Presetへ進みます。GUIの **Stop queue on first error** を有効にすると最初の失敗で停止します。
+
+ComfyUI自体も `POST /prompt` でworkflowを実行queueへ追加しますが、本プロジェクトのGeneration Queueはその一段上で **Preset単位の作業順序**を管理します。
+
+## Design documentation structure
+
+詳細設計は単一の `docs/01_detailed_design.md` へ追記し続ける方式を廃止しました。
+
+現在は:
+
+```text
+docs/
+├── 00_overall_design.md
+├── 01_detailed_design.md        # index only
+├── design/
+│   ├── 01_architecture.md
+│   ├── 02_collection_rag.md
+│   ├── 03_dataset_training.md
+│   ├── 04_character_evaluation.md
+│   ├── 05_comfyui_workflows.md
+│   ├── 06_gui_presets.md
+│   ├── 07_generation_queue.md
+│   └── 08_config_cli_testing.md
+└── adr/
+```
+
+今後の実装では、変更した責務に対応する設計MDだけを更新します。
+システム境界が変わる場合のみ `00_overall_design.md` も更新し、大きな技術判断はADRへ記録します。
