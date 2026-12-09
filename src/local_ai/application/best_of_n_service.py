@@ -43,11 +43,39 @@ class BestOfNService:
         if top_k <= 0:
             raise ValueError("top_k must be positive.")
 
-        workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
+        payload = json.loads(workflow_path.read_text(encoding="utf-8"))
+        workflow = payload.get("prompt", payload) if isinstance(payload, dict) else payload
+        return self.run_workflows(
+            [workflow for _ in range(count)],
+            output_folder=output_folder,
+            prompt=prompt,
+            top_k=top_k,
+            required_tags=required_tags,
+            timeout_seconds=timeout_seconds,
+            poll_seconds=poll_seconds,
+            settle_seconds=settle_seconds,
+        )
+
+    def run_workflows(
+        self,
+        workflows: list[dict],
+        output_folder: Path,
+        prompt: str,
+        top_k: int,
+        required_tags: list[str] | None = None,
+        timeout_seconds: float = 300.0,
+        poll_seconds: float = 1.0,
+        settle_seconds: float = 2.0,
+    ) -> tuple[list[dict], Path, Path]:
+        if not workflows:
+            raise ValueError("workflows must not be empty.")
+        if top_k <= 0:
+            raise ValueError("top_k must be positive.")
+
         generated: list[Path] = []
         seen = self._images(output_folder)
 
-        for _ in range(count):
+        for workflow in workflows:
             self.generator.submit(workflow)
             image = self._wait_for_new_image(
                 output_folder,
