@@ -1,0 +1,70 @@
+import json
+from pathlib import Path
+
+from local_ai.application.workflow_template_service import WorkflowTemplateService
+from local_ai.infrastructure.workflow_template_store import WorkflowTemplateStore
+
+
+def _workflow(path: Path) -> None:
+    payload = {
+        "3": {
+            "class_type": "KSampler",
+            "inputs": {
+                "seed": 1,
+                "positive": ["6", 0],
+                "negative": ["7", 0],
+                "model": ["8", 0],
+            },
+        },
+        "6": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {"text": "old positive"},
+        },
+        "7": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {"text": "old negative"},
+        },
+        "8": {
+            "class_type": "LoraLoader",
+            "inputs": {
+                "lora_name": "old.safetensors",
+                "strength_model": 1.0,
+                "strength_clip": 1.0,
+            },
+        },
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_workflow_template_detects_and_renders(tmp_path: Path) -> None:
+    source = tmp_path / "workflow.json"
+    _workflow(source)
+    service = WorkflowTemplateService(
+        WorkflowTemplateStore(tmp_path / "templates")
+    )
+
+    inspected = service.inspect(source)
+    assert inspected["bindings"]["positive_prompt"]["node_id"] == "6"
+    assert inspected["bindings"]["negative_prompt"]["node_id"] == "7"
+    assert inspected["bindings"]["seed"]["node_id"] == "3"
+    assert inspected["bindings"]["lora_name"]["node_id"] == "8"
+
+    template = service.save(
+        name="test",
+        workflow_path=source,
+        bindings=inspected["bindings"],
+    )
+    rendered = service.render(
+        template["template_id"],
+        positive_prompt="new positive",
+        negative_prompt="new negative",
+        seed=42,
+        lora_name="hero.safetensors",
+        lora_strength_model=0.8,
+        lora_strength_clip=0.7,
+    )
+
+    assert rendered["6"]["inputs"]["text"] == "new positive"
+    assert rendered["7"]["inputs"]["text"] == "new negative"
+    assert rendered["3"]["inputs"]["seed"] == 42
+    assert rendered["8"]["inputs"]["lora_name"] == "hero.safetensors"
