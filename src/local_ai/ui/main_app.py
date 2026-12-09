@@ -6,6 +6,16 @@ from local_ai.infrastructure.config import load_config
 from local_ai.ui.backend import GuiBackend
 
 
+_BINDING_KEYS = (
+    "positive_prompt",
+    "negative_prompt",
+    "seed",
+    "lora_name",
+    "lora_strength_model",
+    "lora_strength_clip",
+)
+
+
 def launch_main_app(
     config_path: str = "config.yaml",
     host: str | None = None,
@@ -26,22 +36,31 @@ def launch_main_app(
     server_name = host or str(ui_config.get("host", "127.0.0.1"))
     server_port = port or int(ui_config.get("port", 7860))
 
-    def choices():
+    def character_choices():
         return backend.character_choices()
 
-    def dropdown_update(value: str | None = None):
-        return gr.Dropdown(choices=choices(), value=value)
+    def template_choices():
+        return backend.workflow_template_choices()
+
+    def character_dropdown(value: str | None = None):
+        return gr.Dropdown(choices=character_choices(), value=value)
+
+    def template_dropdown(value: str | None = None):
+        return gr.Dropdown(choices=template_choices(), value=value)
 
     def load_profile(character_id: str | None):
         profile = backend.get_character(character_id)
         if not profile:
-            return "", "", "", "", "", []
+            return "", "", "", "", "", "", 1.0, 1.0, []
         return (
             profile.get("name", ""),
             profile.get("description", ""),
             profile.get("generation_prompt", ""),
             profile.get("negative_prompt", ""),
             profile.get("notes", ""),
+            profile.get("lora_name", ""),
+            float(profile.get("lora_strength_model", 1.0)),
+            float(profile.get("lora_strength_clip", 1.0)),
             profile.get("reference_images", []),
         )
 
@@ -52,6 +71,9 @@ def launch_main_app(
         generation_prompt,
         negative_prompt,
         notes,
+        lora_name,
+        lora_strength_model,
+        lora_strength_clip,
     ):
         profile = backend.save_character(
             character_id,
@@ -60,9 +82,12 @@ def launch_main_app(
             generation_prompt,
             negative_prompt,
             notes,
+            lora_name,
+            float(lora_strength_model),
+            float(lora_strength_clip),
         )
         value = profile["character_id"]
-        update = dropdown_update(value)
+        update = character_dropdown(value)
         status = f"Saved: {profile['name']} ({value})"
         return update, update, update, status
 
@@ -72,12 +97,125 @@ def launch_main_app(
         refs = backend.add_character_references(character_id, files or [])
         return refs, f"Reference images: {len(refs)}"
 
+    def _binding_pair(bindings: dict, key: str) -> tuple[str, str]:
+        binding = bindings.get(key) or {}
+        return str(binding.get("node_id", "")), str(binding.get("input_name", ""))
+
+    def inspect_template(workflow_path: str):
+        bindings, summary = backend.inspect_workflow_template(workflow_path)
+        values: list[str] = []
+        for key in _BINDING_KEYS:
+            values.extend(_binding_pair(bindings, key))
+        return (*values, summary)
+
+    def load_template(template_id: str | None):
+        template = backend.get_workflow_template(template_id)
+        if not template:
+            return ("", "", *("" for _ in range(12)), "")
+        bindings = template.get("bindings", {})
+        values: list[str] = []
+        for key in _BINDING_KEYS:
+            values.extend(_binding_pair(bindings, key))
+        return (
+            template.get("name", ""),
+            template.get("source_workflow", ""),
+            *values,
+            f"Loaded template: {template.get('name', '')}",
+        )
+
+    def save_template(
+        template_id,
+        name,
+        workflow_path,
+        positive_node,
+        positive_input,
+        negative_node,
+        negative_input,
+        seed_node,
+        seed_input,
+        lora_name_node,
+        lora_name_input,
+        lora_model_node,
+        lora_model_input,
+        lora_clip_node,
+        lora_clip_input,
+    ):
+        raw_pairs = {
+            "positive_prompt": (positive_node, positive_input),
+            "negative_prompt": (negative_node, negative_input),
+            "seed": (seed_node, seed_input),
+            "lora_name": (lora_name_node, lora_name_input),
+            "lora_strength_model": (lora_model_node, lora_model_input),
+            "lora_strength_clip": (lora_clip_node, lora_clip_input),
+        }
+        bindings = {
+            key: (
+                {"node_id": str(node).strip(), "input_name": str(input_name).strip()}
+                if str(node).strip() and str(input_name).strip()
+                else None
+            )
+            for key, (node, input_name) in raw_pairs.items()
+        }
+        template = backend.save_workflow_template(
+            template_id,
+            name,
+            workflow_path,
+            bindings,
+        )
+        value = template["template_id"]
+        update = template_dropdown(value)
+        return update, update, f"Saved template: {template['name']} ({value})"
+
     def write_text(prompt, character_id, use_rag, top_k):
         return backend.generate_text(
             prompt,
             character_id=character_id,
             use_rag=bool(use_rag),
             top_k=int(top_k),
+        )
+
+    def submit_template(
+        template_id,
+        character_id,
+        positive_prompt,
+        negative_prompt,
+        seed_strategy,
+        seed,
+    ):
+        seed_value = None if seed in (None, "") else int(seed)
+        return backend.submit_template(
+            template_id,
+            character_id,
+            positive_prompt,
+            negative_prompt,
+            seed_strategy,
+            seed_value,
+        )
+
+    def best_of_n_template(
+        template_id,
+        output_folder,
+        positive_prompt,
+        negative_prompt,
+        character_id,
+        count,
+        top_k,
+        required_tags,
+        seed_strategy,
+        seed,
+    ):
+        seed_value = None if seed in (None, "") else int(seed)
+        return backend.best_of_n_template(
+            template_id,
+            output_folder,
+            positive_prompt,
+            negative_prompt,
+            character_id,
+            int(count),
+            int(top_k),
+            required_tags,
+            seed_strategy,
+            seed_value,
         )
 
     def collect_images(query, limit):
@@ -99,28 +237,6 @@ def launch_main_app(
     def collect_text(urls, index_after):
         return backend.collect_text(urls, bool(index_after))
 
-    def submit_workflow(workflow):
-        return backend.submit_workflow(workflow)
-
-    def best_of_n(
-        workflow,
-        output_folder,
-        prompt,
-        character_id,
-        count,
-        top_k,
-        required_tags,
-    ):
-        return backend.best_of_n(
-            workflow,
-            output_folder,
-            prompt,
-            character_id,
-            int(count),
-            int(top_k),
-            required_tags,
-        )
-
     def review_collection(name):
         paths = backend.review_images(name)
         gallery = [(path, Path(path).name) for path in paths]
@@ -135,17 +251,19 @@ def launch_main_app(
 
     def approve_review(collection, selected, caption):
         if not selected:
-            return *review_collection(collection)[:-1], "Select an image first."
+            values = review_collection(collection)
+            return (*values[:-1], "Select an image first.")
         target = backend.approve_review(selected, caption)
         values = review_collection(collection)
-        return *values[:-1], f"Approved -> {target}"
+        return (*values[:-1], f"Approved -> {target}")
 
     def reject_review(collection, selected, caption):
         if not selected:
-            return *review_collection(collection)[:-1], "Select an image first."
+            values = review_collection(collection)
+            return (*values[:-1], "Select an image first.")
         target = backend.reject_review(selected, caption)
         values = review_collection(collection)
-        return *values[:-1], f"Rejected -> {target}"
+        return (*values[:-1], f"Rejected -> {target}")
 
     def train(dataset_config, base_model, output_name):
         return backend.train(dataset_config, base_model, output_name)
@@ -153,12 +271,14 @@ def launch_main_app(
     def refresh_runs():
         return backend.run_rows()
 
-    initial_choices = choices()
+    initial_characters = character_choices()
+    initial_templates = template_choices()
 
     with gr.Blocks(title="Local AI Platform") as app:
         gr.Markdown(
             "# Local AI Platform\n"
-            "Character profiles, writing, image generation, collection, review and training."
+            "Character profiles, workflow templates, writing, generation, "
+            "collection, review and training."
         )
 
         with gr.Tabs():
@@ -177,7 +297,7 @@ def launch_main_app(
 
             with gr.Tab("Characters"):
                 character_edit = gr.Dropdown(
-                    choices=initial_choices,
+                    choices=initial_characters,
                     value=None,
                     label="Character",
                 )
@@ -203,6 +323,18 @@ def launch_main_app(
                     label="Notes",
                     lines=4,
                 )
+                with gr.Row():
+                    character_lora = gr.Textbox(
+                        label="LoRA filename (optional)",
+                    )
+                    character_lora_model = gr.Number(
+                        label="LoRA model strength",
+                        value=1.0,
+                    )
+                    character_lora_clip = gr.Number(
+                        label="LoRA CLIP strength",
+                        value=1.0,
+                    )
                 character_files = gr.File(
                     label="Reference images",
                     file_count="multiple",
@@ -217,16 +349,64 @@ def launch_main_app(
                     character_add_refs = gr.Button("Add reference images")
                     character_new = gr.Button("New")
 
+            with gr.Tab("Workflow Templates"):
+                template_edit = gr.Dropdown(
+                    choices=initial_templates,
+                    value=None,
+                    label="Template",
+                )
+                with gr.Row():
+                    template_name = gr.Textbox(label="Template name")
+                    template_status = gr.Textbox(label="Status", interactive=False)
+                template_workflow = gr.Textbox(
+                    label="ComfyUI API Workflow JSON path",
+                )
+                with gr.Row():
+                    template_inspect = gr.Button("Analyze / Auto Detect")
+                    template_save = gr.Button("Save Template", variant="primary")
+                    template_new = gr.Button("New")
+                template_nodes = gr.Textbox(
+                    label="Detected nodes",
+                    lines=10,
+                    interactive=False,
+                )
+
+                gr.Markdown("### Bindings")
+                with gr.Row():
+                    positive_node = gr.Textbox(label="Positive node ID")
+                    positive_input = gr.Textbox(label="Positive input", value="text")
+                with gr.Row():
+                    negative_node = gr.Textbox(label="Negative node ID")
+                    negative_input = gr.Textbox(label="Negative input", value="text")
+                with gr.Row():
+                    seed_node = gr.Textbox(label="Seed node ID")
+                    seed_input = gr.Textbox(label="Seed input", value="seed")
+                with gr.Row():
+                    lora_name_node = gr.Textbox(label="LoRA name node ID")
+                    lora_name_input = gr.Textbox(
+                        label="LoRA name input",
+                        value="lora_name",
+                    )
+                with gr.Row():
+                    lora_model_node = gr.Textbox(label="LoRA model strength node ID")
+                    lora_model_input = gr.Textbox(
+                        label="LoRA model strength input",
+                        value="strength_model",
+                    )
+                with gr.Row():
+                    lora_clip_node = gr.Textbox(label="LoRA CLIP strength node ID")
+                    lora_clip_input = gr.Textbox(
+                        label="LoRA CLIP strength input",
+                        value="strength_clip",
+                    )
+
             with gr.Tab("Writer"):
                 writer_character = gr.Dropdown(
-                    choices=initial_choices,
+                    choices=initial_characters,
                     value=None,
                     label="Character (optional)",
                 )
-                writer_prompt = gr.Textbox(
-                    label="Request",
-                    lines=8,
-                )
+                writer_prompt = gr.Textbox(label="Request", lines=8)
                 with gr.Row():
                     writer_rag = gr.Checkbox(label="Use local RAG", value=False)
                     writer_top_k = gr.Number(label="RAG top-k", value=5, precision=0)
@@ -234,30 +414,59 @@ def launch_main_app(
                 writer_output = gr.Textbox(label="Generated text", lines=20)
 
             with gr.Tab("Image Generation"):
+                image_template = gr.Dropdown(
+                    choices=initial_templates,
+                    value=None,
+                    label="Workflow Template",
+                )
                 image_character = gr.Dropdown(
-                    choices=initial_choices,
+                    choices=initial_characters,
                     value=None,
                     label="Character profile (optional)",
                 )
-                image_workflow = gr.Textbox(
-                    label="ComfyUI API workflow JSON path",
+                image_output_folder = gr.Textbox(label="ComfyUI output folder")
+                image_positive = gr.Textbox(
+                    label="Additional positive prompt",
+                    lines=4,
                 )
-                image_output_folder = gr.Textbox(
-                    label="ComfyUI output folder",
+                image_negative = gr.Textbox(
+                    label="Additional negative prompt",
+                    lines=3,
                 )
-                image_prompt = gr.Textbox(label="Ranking / generation prompt", lines=4)
+                with gr.Row():
+                    image_seed_strategy = gr.Dropdown(
+                        choices=["random", "increment", "fixed"],
+                        value="random",
+                        label="Seed strategy",
+                    )
+                    image_seed = gr.Number(
+                        label="Base / fixed seed",
+                        value=None,
+                        precision=0,
+                    )
                 image_required_tags = gr.Textbox(
                     label="Required tags (comma or newline separated)",
                     lines=3,
                 )
                 with gr.Row():
-                    image_count = gr.Number(label="Candidate count", value=16, precision=0)
-                    image_top_k = gr.Number(label="Top-k to Review", value=4, precision=0)
+                    image_count = gr.Number(
+                        label="Candidate count",
+                        value=16,
+                        precision=0,
+                    )
+                    image_top_k = gr.Number(
+                        label="Top-k to Review",
+                        value=4,
+                        precision=0,
+                    )
                 with gr.Row():
-                    image_submit = gr.Button("Submit workflow once")
+                    image_submit = gr.Button("Generate once")
                     image_best = gr.Button("Best-of-N -> Review", variant="primary")
                 image_status = gr.Textbox(label="Result", lines=12)
-                image_gallery = gr.Gallery(label="Selected top candidates", columns=4)
+                image_gallery = gr.Gallery(
+                    label="Selected top candidates",
+                    columns=4,
+                )
 
             with gr.Tab("Image Collection"):
                 collect_query = gr.Textbox(label="Search query")
@@ -325,7 +534,10 @@ def launch_main_app(
                     value="training/configs/example.toml",
                 )
                 train_base = gr.Textbox(label="Base model path")
-                train_name = gr.Textbox(label="Output name", value="local_ai_lora")
+                train_name = gr.Textbox(
+                    label="Output name",
+                    value="local_ai_lora",
+                )
                 train_button = gr.Button("Start training", variant="primary")
                 train_status = gr.Textbox(label="Training result")
                 run_refresh = gr.Button("Refresh runs")
@@ -344,6 +556,9 @@ def launch_main_app(
                 character_prompt,
                 character_negative,
                 character_notes,
+                character_lora,
+                character_lora_model,
+                character_lora_clip,
                 character_gallery,
             ],
             queue=False,
@@ -358,6 +573,9 @@ def launch_main_app(
                 character_prompt,
                 character_negative,
                 character_notes,
+                character_lora,
+                character_lora_model,
+                character_lora_clip,
             ],
             outputs=[
                 character_edit,
@@ -372,7 +590,7 @@ def launch_main_app(
             outputs=[character_gallery, character_status],
         )
         character_new.click(
-            lambda: (None, "", "", "", "", "", []),
+            lambda: (None, "", "", "", "", "", "", 1.0, 1.0, []),
             outputs=[
                 character_edit,
                 character_name,
@@ -380,7 +598,114 @@ def launch_main_app(
                 character_prompt,
                 character_negative,
                 character_notes,
+                character_lora,
+                character_lora_model,
+                character_lora_clip,
                 character_gallery,
+            ],
+            queue=False,
+        )
+
+        template_edit.change(
+            load_template,
+            inputs=template_edit,
+            outputs=[
+                template_name,
+                template_workflow,
+                positive_node,
+                positive_input,
+                negative_node,
+                negative_input,
+                seed_node,
+                seed_input,
+                lora_name_node,
+                lora_name_input,
+                lora_model_node,
+                lora_model_input,
+                lora_clip_node,
+                lora_clip_input,
+                template_status,
+            ],
+            queue=False,
+        )
+        template_inspect.click(
+            inspect_template,
+            inputs=template_workflow,
+            outputs=[
+                positive_node,
+                positive_input,
+                negative_node,
+                negative_input,
+                seed_node,
+                seed_input,
+                lora_name_node,
+                lora_name_input,
+                lora_model_node,
+                lora_model_input,
+                lora_clip_node,
+                lora_clip_input,
+                template_nodes,
+            ],
+        )
+        template_save.click(
+            save_template,
+            inputs=[
+                template_edit,
+                template_name,
+                template_workflow,
+                positive_node,
+                positive_input,
+                negative_node,
+                negative_input,
+                seed_node,
+                seed_input,
+                lora_name_node,
+                lora_name_input,
+                lora_model_node,
+                lora_model_input,
+                lora_clip_node,
+                lora_clip_input,
+            ],
+            outputs=[template_edit, image_template, template_status],
+        )
+        template_new.click(
+            lambda: (
+                None,
+                "",
+                "",
+                "",
+                "text",
+                "",
+                "text",
+                "",
+                "seed",
+                "",
+                "lora_name",
+                "",
+                "strength_model",
+                "",
+                "strength_clip",
+                "",
+                "",
+            ),
+            outputs=[
+                template_edit,
+                template_name,
+                template_workflow,
+                positive_node,
+                positive_input,
+                negative_node,
+                negative_input,
+                seed_node,
+                seed_input,
+                lora_name_node,
+                lora_name_input,
+                lora_model_node,
+                lora_model_input,
+                lora_clip_node,
+                lora_clip_input,
+                template_nodes,
+                template_status,
             ],
             queue=False,
         )
@@ -397,20 +722,30 @@ def launch_main_app(
         )
 
         image_submit.click(
-            submit_workflow,
-            inputs=image_workflow,
+            submit_template,
+            inputs=[
+                image_template,
+                image_character,
+                image_positive,
+                image_negative,
+                image_seed_strategy,
+                image_seed,
+            ],
             outputs=image_status,
         )
         image_best.click(
-            best_of_n,
+            best_of_n_template,
             inputs=[
-                image_workflow,
+                image_template,
                 image_output_folder,
-                image_prompt,
+                image_positive,
+                image_negative,
                 image_character,
                 image_count,
                 image_top_k,
                 image_required_tags,
+                image_seed_strategy,
+                image_seed,
             ],
             outputs=[image_status, image_gallery],
         )
