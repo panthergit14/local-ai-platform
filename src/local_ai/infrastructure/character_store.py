@@ -44,6 +44,9 @@ class CharacterProfileStore:
         generation_prompt: str = "",
         negative_prompt: str = "",
         notes: str = "",
+        lora_name: str = "",
+        lora_strength_model: float = 1.0,
+        lora_strength_clip: float = 1.0,
         character_id: str | None = None,
     ) -> dict:
         if not name.strip():
@@ -69,6 +72,9 @@ class CharacterProfileStore:
             "generation_prompt": generation_prompt.strip(),
             "negative_prompt": negative_prompt.strip(),
             "notes": notes.strip(),
+            "lora_name": lora_name.strip(),
+            "lora_strength_model": float(lora_strength_model),
+            "lora_strength_clip": float(lora_strength_clip),
             "created_at": created_at,
             "updated_at": now,
             "reference_images": self.reference_images(character_id),
