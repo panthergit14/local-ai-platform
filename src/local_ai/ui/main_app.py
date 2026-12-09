@@ -2151,69 +2151,182 @@ def launch_main_app(
             outputs=text_output,
         )
 
+        review_outputs = [
+            review_gallery,
+            review_paths,
+            review_selected_paths,
+            review_page_number,
+            review_page_info,
+            review_selected_count,
+            review_selected,
+            review_image,
+            review_caption,
+            review_status,
+        ]
+
         review_collection_dropdown.change(
-            review_collection,
-            inputs=review_collection_dropdown,
-            outputs=[
-                review_gallery,
-                review_paths,
-                review_selected,
-                review_image,
-                review_caption,
-                review_status,
+            lambda name, query, page, page_size, selected: review_collection(
+                name,
+                query,
+                page,
+                page_size,
+                selected,
+                clear_selection=True,
+            ),
+            inputs=[
+                review_collection_dropdown,
+                review_filter,
+                review_page_number,
+                review_page_size,
+                review_selected_paths,
             ],
+            outputs=review_outputs,
             queue=False,
         )
         review_refresh.click(
             review_collection,
-            inputs=review_collection_dropdown,
-            outputs=[
-                review_gallery,
-                review_paths,
-                review_selected,
-                review_image,
-                review_caption,
-                review_status,
+            inputs=[
+                review_collection_dropdown,
+                review_filter,
+                review_page_number,
+                review_page_size,
+                review_selected_paths,
             ],
+            outputs=review_outputs,
+            queue=False,
+        )
+        review_prev.click(
+            lambda name, query, page, size, selected: change_review_page(
+                name,
+                query,
+                page,
+                size,
+                selected,
+                -1,
+            ),
+            inputs=[
+                review_collection_dropdown,
+                review_filter,
+                review_page_number,
+                review_page_size,
+                review_selected_paths,
+            ],
+            outputs=review_outputs,
+            queue=False,
+        )
+        review_next.click(
+            lambda name, query, page, size, selected: change_review_page(
+                name,
+                query,
+                page,
+                size,
+                selected,
+                1,
+            ),
+            inputs=[
+                review_collection_dropdown,
+                review_filter,
+                review_page_number,
+                review_page_size,
+                review_selected_paths,
+            ],
+            outputs=review_outputs,
             queue=False,
         )
         review_gallery.select(
             select_review,
+            inputs=[review_paths, review_selected_paths],
+            outputs=[
+                review_gallery,
+                review_selected_paths,
+                review_selected,
+                review_image,
+                review_caption,
+                review_selected_count,
+                review_status,
+            ],
+            queue=False,
+        )
+        review_select_page.click(
+            select_review_page,
+            inputs=[review_paths, review_selected_paths],
+            outputs=[
+                review_gallery,
+                review_selected_paths,
+                review_selected_count,
+                review_status,
+            ],
+            queue=False,
+        )
+        review_invert_page.click(
+            invert_review_page,
+            inputs=[review_paths, review_selected_paths],
+            outputs=[
+                review_gallery,
+                review_selected_paths,
+                review_selected_count,
+                review_status,
+            ],
+            queue=False,
+        )
+        review_clear_selection.click(
+            clear_review_selection,
             inputs=review_paths,
-            outputs=[review_selected, review_image, review_caption],
+            outputs=[
+                review_gallery,
+                review_selected_paths,
+                review_selected_count,
+                review_status,
+            ],
             queue=False,
         )
         review_approve.click(
             approve_review,
             inputs=[
                 review_collection_dropdown,
+                review_filter,
+                review_page_number,
+                review_page_size,
+                review_selected_paths,
                 review_selected,
                 review_caption,
             ],
-            outputs=[
-                review_gallery,
-                review_paths,
-                review_selected,
-                review_image,
-                review_caption,
-                review_status,
-            ],
+            outputs=review_outputs,
         )
         review_reject.click(
             reject_review,
             inputs=[
                 review_collection_dropdown,
+                review_filter,
+                review_page_number,
+                review_page_size,
+                review_selected_paths,
                 review_selected,
                 review_caption,
             ],
-            outputs=[
-                review_gallery,
-                review_paths,
-                review_selected,
-                review_image,
-                review_caption,
-                review_status,
+            outputs=review_outputs,
+        )
+        review_bulk_approve.click(
+            bulk_approve_review,
+            inputs=[
+                review_collection_dropdown,
+                review_filter,
+                review_page_number,
+                review_page_size,
+                review_selected_paths,
             ],
+            outputs=review_outputs,
+        )
+        review_bulk_reject.click(
+            bulk_reject_review,
+            inputs=[
+                review_collection_dropdown,
+                review_filter,
+                review_page_number,
+                review_page_size,
+                review_selected_paths,
+            ],
+            outputs=review_outputs,
         )
 
         train_button.click(
