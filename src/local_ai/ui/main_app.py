@@ -688,33 +688,253 @@ def launch_main_app(
     def collect_text(urls, index_after):
         return backend.collect_text(urls, bool(index_after))
 
-    def review_collection(name):
-        paths = backend.review_images(name)
-        gallery = [(path, Path(path).name) for path in paths]
-        return gallery, paths, "", None, "", f"{len(paths)} images"
+    def _review_gallery(paths, selected_paths):
+        selected = set(selected_paths or [])
+        return [
+            (
+                path,
+                f"[SELECTED] {Path(path).name}"
+                if path in selected else Path(path).name,
+            )
+            for path in paths
+        ]
 
-    def select_review(paths, evt: gr.SelectData):
+    def review_collection(
+        name,
+        query="",
+        page=1,
+        page_size=50,
+        selected_paths=None,
+        clear_selection=False,
+        status="",
+    ):
+        selected = [] if clear_selection else list(selected_paths or [])
+        result = backend.review_page(
+            name,
+            query=query or "",
+            page=int(page or 1),
+            page_size=int(page_size or 50),
+        )
+        existing = set(backend.review_images(name))
+        selected = [path for path in selected if path in existing]
+        paths = result["paths"]
+        gallery = _review_gallery(paths, selected)
+        page_info = (
+            f"Page {result['page']} / {result['page_count']} · "
+            f"{result['total']} images · {len(selected)} selected"
+        )
+        return (
+            gallery,
+            paths,
+            selected,
+            result["page"],
+            page_info,
+            str(len(selected)),
+            "",
+            None,
+            "",
+            status or f"{result['total']} images",
+        )
+
+    def change_review_page(
+        name,
+        query,
+        page,
+        page_size,
+        selected_paths,
+        delta,
+    ):
+        target = max(1, int(page or 1) + int(delta))
+        return review_collection(
+            name,
+            query,
+            target,
+            page_size,
+            selected_paths,
+        )
+
+    def select_review(paths, selected_paths, evt: gr.SelectData):
         index = evt.index[0] if isinstance(evt.index, tuple) else evt.index
-        if not isinstance(index, int) or index >= len(paths):
-            return "", None, ""
-        selected = paths[index]
-        return selected, selected, backend.review_caption(selected)
+        if not isinstance(index, int) or index < 0 or index >= len(paths):
+            return (
+                _review_gallery(paths, selected_paths),
+                selected_paths,
+                "",
+                None,
+                "",
+                str(len(selected_paths or [])),
+                "Select an image.",
+            )
 
-    def approve_review(collection, selected, caption):
+        selected = list(selected_paths or [])
+        image_path = paths[index]
+        if image_path in selected:
+            selected.remove(image_path)
+            action = "Deselected"
+        else:
+            selected.append(image_path)
+            action = "Selected"
+
+        return (
+            _review_gallery(paths, selected),
+            selected,
+            image_path,
+            image_path,
+            backend.review_caption(image_path),
+            str(len(selected)),
+            f"{action}: {Path(image_path).name}",
+        )
+
+    def select_review_page(paths, selected_paths):
+        selected = list(selected_paths or [])
+        seen = set(selected)
+        for path in paths:
+            if path not in seen:
+                selected.append(path)
+                seen.add(path)
+        return (
+            _review_gallery(paths, selected),
+            selected,
+            str(len(selected)),
+            f"Selected current page ({len(paths)} images).",
+        )
+
+    def invert_review_page(paths, selected_paths):
+        selected = list(selected_paths or [])
+        selected_set = set(selected)
+        for path in paths:
+            if path in selected_set:
+                selected.remove(path)
+                selected_set.remove(path)
+            else:
+                selected.append(path)
+                selected_set.add(path)
+        return (
+            _review_gallery(paths, selected),
+            selected,
+            str(len(selected)),
+            "Inverted selection on current page.",
+        )
+
+    def clear_review_selection(paths):
+        return (
+            _review_gallery(paths, []),
+            [],
+            "0",
+            "Selection cleared.",
+        )
+
+    def approve_review(
+        collection,
+        query,
+        page,
+        page_size,
+        selected_paths,
+        selected,
+        caption,
+    ):
         if not selected:
-            values = review_collection(collection)
-            return (*values[:-1], "Select an image first.")
+            return review_collection(
+                collection,
+                query,
+                page,
+                page_size,
+                selected_paths,
+                status="Select an image first.",
+            )
         target = backend.approve_review(selected, caption)
-        values = review_collection(collection)
-        return (*values[:-1], f"Approved -> {target}")
+        remaining = [path for path in (selected_paths or []) if path != selected]
+        return review_collection(
+            collection,
+            query,
+            page,
+            page_size,
+            remaining,
+            status=f"Approved -> {target}",
+        )
 
-    def reject_review(collection, selected, caption):
+    def reject_review(
+        collection,
+        query,
+        page,
+        page_size,
+        selected_paths,
+        selected,
+        caption,
+    ):
         if not selected:
-            values = review_collection(collection)
-            return (*values[:-1], "Select an image first.")
+            return review_collection(
+                collection,
+                query,
+                page,
+                page_size,
+                selected_paths,
+                status="Select an image first.",
+            )
         target = backend.reject_review(selected, caption)
-        values = review_collection(collection)
-        return (*values[:-1], f"Rejected -> {target}")
+        remaining = [path for path in (selected_paths or []) if path != selected]
+        return review_collection(
+            collection,
+            query,
+            page,
+            page_size,
+            remaining,
+            status=f"Rejected -> {target}",
+        )
+
+    def bulk_approve_review(collection, query, page, page_size, selected_paths):
+        selected = list(selected_paths or [])
+        if not selected:
+            return review_collection(
+                collection,
+                query,
+                page,
+                page_size,
+                selected,
+                status="Select one or more images first.",
+            )
+        result = backend.bulk_approve_review(selected)
+        message = (
+            f"Bulk approve: {result['succeeded']}/{result['requested']} succeeded"
+            f", {result['failed']} failed."
+        )
+        if result["errors"]:
+            message += "\n" + "\n".join(result["errors"][:5])
+        return review_collection(
+            collection,
+            query,
+            page,
+            page_size,
+            [],
+            status=message,
+        )
+
+    def bulk_reject_review(collection, query, page, page_size, selected_paths):
+        selected = list(selected_paths or [])
+        if not selected:
+            return review_collection(
+                collection,
+                query,
+                page,
+                page_size,
+                selected,
+                status="Select one or more images first.",
+            )
+        result = backend.bulk_reject_review(selected)
+        message = (
+            f"Bulk reject: {result['succeeded']}/{result['requested']} succeeded"
+            f", {result['failed']} failed."
+        )
+        if result["errors"]:
+            message += "\n" + "\n".join(result["errors"][:5])
+        return review_collection(
+            collection,
+            query,
+            page,
+            page_size,
+            [],
+            status=message,
+        )
 
     def train(dataset_config, base_model, output_name):
         return backend.train(dataset_config, base_model, output_name)
