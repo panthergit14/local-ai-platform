@@ -67,10 +67,10 @@ def launch_review_app(
     def approve(name: str | None, selected: str, caption: str):
         values = load_collection(name)
         if not selected:
-            return (*values, "Select an image first.")
+            return (*values[:-1], "Select an image first.")
         target = service.approve(Path(selected), caption)
         values = load_collection(name)
-        return (*values, f"Approved -> {target}")
+        return (*values[:-1], f"Approved -> {target}")
 
     def reject(name: str | None, selected: str, caption: str):
         values = load_collection(name)
@@ -78,7 +78,7 @@ def launch_review_app(
             return (*values, "Select an image first.")
         target = service.reject(Path(selected), caption)
         values = load_collection(name)
-        return (*values, f"Rejected -> {target}")
+        return (*values[:-1], f"Rejected -> {target}")
 
     choices = collection_choices()
     initial = choices[0] if choices else None
