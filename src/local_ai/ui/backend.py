@@ -120,6 +120,11 @@ class GuiBackend:
             for template in self.workflow_templates.list()
         ]
 
+    def get_workflow_template(self, template_id: str | None) -> dict | None:
+        if not template_id:
+            return None
+        return self.workflow_templates.get(template_id)
+
     def inspect_workflow_template(self, workflow_path: str) -> tuple[dict, str]:
         service = WorkflowTemplateService(self.workflow_templates)
         result = service.inspect(Path(workflow_path))
