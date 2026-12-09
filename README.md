@@ -613,3 +613,67 @@ ComfyUIが停止中でも、Workflow JSONに含まれるnode/inputからfallback
 - [x] required/optional input type labels
 - [x] offline fallback from Workflow JSON
 - [x] existing Workflow Template binding format compatibility
+
+
+## Live ComfyUI COMBO dropdowns
+
+ComfyUIの `/object_info` が返すCOMBO候補を利用し、GUIで実在する値から選べるようになっています。
+
+対象:
+
+- Character ProfileのLoRA
+- Checkpoint override
+- Sampler override
+- Scheduler override
+
+ComfyUIのCOMBO inputは、従来形式の候補配列と、`COMBO + options` 形式の両方に対応しています。
+
+### Character LoRA
+
+CharactersタブのLoRAは、ComfyUIに現在登録されている `lora_name` COMBO候補を統合してDropdown表示します。
+
+既存profileに候補外の値が保存されている場合に備え、custom valueも保持できます。
+
+### Workflow Template bindings
+
+Workflow TemplatesではPhase 7のNode/Input Dropdownに加え、以下もbindingできます。
+
+- Checkpoint
+- Sampler
+- Scheduler
+
+標準的なWorkflowでは:
+
+- `CheckpointLoader*` の `ckpt_name`
+- `KSampler*` の `sampler_name`
+- `KSampler*` の `scheduler`
+
+を自動検出します。
+
+### Image Generation overrides
+
+Image GenerationでWorkflow Templateを選ぶと、そのTemplateでbindingされたinputのCOMBO候補をライブ取得して以下を更新します。
+
+```text
+Checkpoint override ▼
+Sampler override    ▼
+Scheduler override  ▼
+```
+
+未指定ならWorkflowに保存されている値を維持します。
+
+これにより、モデルやsampler/schedulerを切り替えるためにComfyUI Workflow JSONを編集する必要はありません。
+
+### Phase 8
+
+- [x] legacy COMBO option extraction
+- [x] explicit COMBO/options extraction
+- [x] global LoRA catalog
+- [x] Character LoRA live dropdown
+- [x] checkpoint binding
+- [x] sampler binding
+- [x] scheduler binding
+- [x] checkpoint/sampler/scheduler auto-detection
+- [x] template-specific COMBO choices
+- [x] Image Generation override dropdowns
+- [x] runtime checkpoint/sampler/scheduler injection
