@@ -948,136 +948,224 @@ def launch_main_app(
                 writer_output = gr.Textbox(label="Generated text", lines=20)
 
             with gr.Tab("Image Generation"):
-                gr.Markdown("### Generation Preset")
-                with gr.Row():
-                    image_preset = gr.Dropdown(
-                        choices=initial_presets,
-                        value=None,
-                        label="Preset",
-                    )
-                    image_preset_name = gr.Textbox(label="Preset name")
-                    image_preset_status = gr.Textbox(
-                        label="Preset status",
-                        interactive=False,
-                    )
-                with gr.Row():
-                    image_preset_category = gr.Textbox(
-                        label="Category",
-                        placeholder="portrait / face / sprite ...",
-                    )
-                    image_preset_purpose = gr.Textbox(
-                        label="Purpose",
-                        placeholder="normal / battle / walk ...",
-                    )
-                    image_preset_tags = gr.Textbox(
-                        label="Preset tags",
-                        placeholder="character, asset-set, ui ...",
-                    )
-                with gr.Row():
-                    image_preset_save_new = gr.Button("Save as new")
-                    image_preset_update = gr.Button("Update selected")
+                gr.Markdown(
+                    "## Image Generation Workspace\n"
+                    "左で条件を設定し、中央で候補を比較し、右で評価とReviewを行います。"
+                )
+                image_ranked_records = gr.State([])
+                image_selected_review_path = gr.State("")
 
-                image_template = gr.Dropdown(
-                    choices=initial_templates,
-                    value=None,
-                    label="Workflow Template",
-                )
-                image_character = gr.Dropdown(
-                    choices=initial_characters,
-                    value=None,
-                    label="Character profile (optional)",
-                )
-                image_output_folder = gr.Textbox(label="ComfyUI output folder")
-                image_positive = gr.Textbox(
-                    label="Additional positive prompt",
-                    lines=4,
-                )
-                image_negative = gr.Textbox(
-                    label="Additional negative prompt",
-                    lines=3,
-                )
-                with gr.Row():
-                    image_checkpoint = gr.Dropdown(
-                        choices=[],
-                        value=None,
-                        label="Checkpoint override",
-                        allow_custom_value=True,
-                    )
-                    image_sampler = gr.Dropdown(
-                        choices=[],
-                        value=None,
-                        label="Sampler override",
-                        allow_custom_value=True,
-                    )
-                    image_scheduler = gr.Dropdown(
-                        choices=[],
-                        value=None,
-                        label="Scheduler override",
-                        allow_custom_value=True,
-                    )
-                with gr.Row():
-                    image_width = gr.Number(
-                        label="Width",
-                        value=1024,
-                        precision=0,
-                    )
-                    image_height = gr.Number(
-                        label="Height",
-                        value=1024,
-                        precision=0,
-                    )
-                with gr.Row():
-                    image_seed_strategy = gr.Dropdown(
-                        choices=["random", "increment", "fixed"],
-                        value="random",
-                        label="Seed strategy",
-                    )
-                    image_seed = gr.Number(
-                        label="Base / fixed seed",
-                        value=None,
-                        precision=0,
-                    )
-                image_required_tags = gr.Textbox(
-                    label="Required tags (comma or newline separated)",
-                    lines=3,
-                )
-                with gr.Row():
-                    image_count = gr.Number(
-                        label="Candidate count",
-                        value=16,
-                        precision=0,
-                    )
-                    image_top_k = gr.Number(
-                        label="Top-k to Review",
-                        value=4,
-                        precision=0,
-                    )
-                gr.Markdown("### Ranking weights")
-                with gr.Row():
-                    image_semantic_weight = gr.Number(
-                        label="Semantic",
-                        value=0.50,
-                    )
-                    image_tag_weight = gr.Number(
-                        label="Tags",
-                        value=0.15,
-                    )
-                    image_preference_weight = gr.Number(
-                        label="Preference",
-                        value=0.15,
-                    )
-                    image_identity_weight = gr.Number(
-                        label="Identity",
-                        value=0.20,
-                    )
-                with gr.Row():
-                    image_submit = gr.Button("Generate once")
-                    image_best = gr.Button("Best-of-N -> Review", variant="primary")
-                image_status = gr.Textbox(label="Result", lines=12)
-                image_gallery = gr.Gallery(
-                    label="Selected top candidates",
-                    columns=4,
-                )
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=3, min_width=340):
+                        gr.Markdown("### Generation Controls")
+
+                        image_preset = gr.Dropdown(
+                            choices=initial_presets,
+                            value=None,
+                            label="Generation Preset",
+                        )
+                        image_character = gr.Dropdown(
+                            choices=initial_characters,
+                            value=None,
+                            label="Character Profile",
+                        )
+                        image_template = gr.Dropdown(
+                            choices=initial_templates,
+                            value=None,
+                            label="Workflow Template",
+                        )
+                        image_output_folder = gr.Textbox(
+                            label="ComfyUI output folder",
+                        )
+
+                        with gr.Accordion("Preset metadata / save", open=False):
+                            image_preset_name = gr.Textbox(label="Preset name")
+                            with gr.Row():
+                                image_preset_category = gr.Textbox(
+                                    label="Category",
+                                    placeholder="portrait / face / sprite ...",
+                                )
+                                image_preset_purpose = gr.Textbox(
+                                    label="Purpose",
+                                    placeholder="normal / battle / walk ...",
+                                )
+                            image_preset_tags = gr.Textbox(
+                                label="Preset tags",
+                                placeholder="character, asset-set, ui ...",
+                            )
+                            with gr.Row():
+                                image_preset_save_new = gr.Button("Save as new")
+                                image_preset_update = gr.Button("Update selected")
+                            image_preset_status = gr.Textbox(
+                                label="Preset status",
+                                interactive=False,
+                            )
+
+                        with gr.Accordion("Model / sampler / resolution", open=True):
+                            image_checkpoint = gr.Dropdown(
+                                choices=[],
+                                value=None,
+                                label="Checkpoint override",
+                                allow_custom_value=True,
+                            )
+                            with gr.Row():
+                                image_sampler = gr.Dropdown(
+                                    choices=[],
+                                    value=None,
+                                    label="Sampler",
+                                    allow_custom_value=True,
+                                )
+                                image_scheduler = gr.Dropdown(
+                                    choices=[],
+                                    value=None,
+                                    label="Scheduler",
+                                    allow_custom_value=True,
+                                )
+                            with gr.Row():
+                                image_width = gr.Number(
+                                    label="Width",
+                                    value=1024,
+                                    precision=0,
+                                )
+                                image_height = gr.Number(
+                                    label="Height",
+                                    value=1024,
+                                    precision=0,
+                                )
+
+                        image_positive = gr.Textbox(
+                            label="Additional positive prompt",
+                            lines=5,
+                        )
+                        image_negative = gr.Textbox(
+                            label="Additional negative prompt",
+                            lines=3,
+                        )
+
+                        with gr.Accordion("Seed / Best-of-N / evaluation", open=False):
+                            with gr.Row():
+                                image_seed_strategy = gr.Dropdown(
+                                    choices=["random", "increment", "fixed"],
+                                    value="random",
+                                    label="Seed strategy",
+                                )
+                                image_seed = gr.Number(
+                                    label="Base / fixed seed",
+                                    value=None,
+                                    precision=0,
+                                )
+                            with gr.Row():
+                                image_count = gr.Number(
+                                    label="Candidate count",
+                                    value=16,
+                                    precision=0,
+                                )
+                                image_top_k = gr.Number(
+                                    label="Top-k to Review",
+                                    value=4,
+                                    precision=0,
+                                )
+                            image_required_tags = gr.Textbox(
+                                label="Required tags",
+                                lines=2,
+                            )
+                            gr.Markdown("**Ranking weights**")
+                            with gr.Row():
+                                image_semantic_weight = gr.Number(
+                                    label="Semantic",
+                                    value=0.50,
+                                )
+                                image_tag_weight = gr.Number(
+                                    label="Tags",
+                                    value=0.15,
+                                )
+                            with gr.Row():
+                                image_preference_weight = gr.Number(
+                                    label="Preference",
+                                    value=0.15,
+                                )
+                                image_identity_weight = gr.Number(
+                                    label="Identity",
+                                    value=0.20,
+                                )
+
+                        with gr.Row():
+                            image_submit = gr.Button("Generate once")
+                            image_best = gr.Button(
+                                "Best-of-N -> Review",
+                                variant="primary",
+                            )
+
+                    with gr.Column(scale=5, min_width=500):
+                        gr.Markdown("### Generated Candidates")
+                        image_gallery = gr.Gallery(
+                            label="Best-of-N candidates",
+                            columns=3,
+                            height=650,
+                            type="filepath",
+                        )
+                        image_rank_table = gr.Dataframe(
+                            headers=[
+                                "rank",
+                                "total",
+                                "semantic",
+                                "tags",
+                                "preference",
+                                "identity",
+                                "review",
+                            ],
+                            datatype=[
+                                "number",
+                                "number",
+                                "number",
+                                "number",
+                                "number",
+                                "number",
+                                "str",
+                            ],
+                            interactive=False,
+                            label="Candidate ranking",
+                        )
+                        image_status = gr.Textbox(
+                            label="Generation result",
+                            lines=7,
+                            interactive=False,
+                        )
+
+                    with gr.Column(scale=2, min_width=300):
+                        gr.Markdown("### Evaluation / Review")
+                        image_preview = gr.Image(
+                            label="Selected candidate",
+                            type="filepath",
+                            interactive=False,
+                            height=360,
+                        )
+                        image_score_table = gr.Dataframe(
+                            headers=["metric", "value"],
+                            datatype=["str", "number"],
+                            interactive=False,
+                            label="Scores",
+                        )
+                        image_detected_tags = gr.Textbox(
+                            label="Detected tags",
+                            lines=4,
+                            interactive=False,
+                        )
+                        image_review_caption = gr.Textbox(
+                            label="Review caption / tags",
+                            lines=5,
+                        )
+                        with gr.Row():
+                            image_workspace_approve = gr.Button(
+                                "Approve -> gold",
+                                variant="primary",
+                            )
+                            image_workspace_reject = gr.Button("Reject")
+                        image_review_status = gr.Textbox(
+                            label="Review status",
+                            lines=3,
+                            interactive=False,
+                        )
 
             with gr.Tab("Asset Sets"):
                 gr.Markdown(
