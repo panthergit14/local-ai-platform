@@ -27,6 +27,7 @@ from local_ai.application.preparation_service import (
 from local_ai.application.ranking_service import CompositeRankingService
 from local_ai.application.rag_service import RagService
 from local_ai.application.training_service import TrainingService
+from local_ai.application.workflow_template_service import WorkflowTemplateService
 from local_ai.application.writer_service import WriterService
 from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.character_store import CharacterProfileStore
@@ -35,6 +36,7 @@ from local_ai.infrastructure.feedback_store import FeedbackStore
 from local_ai.infrastructure.metadata_store import MetadataStore
 from local_ai.infrastructure.run_registry import TrainingRunRegistry
 from local_ai.infrastructure.sqlite_vector_store import SQLiteVectorStore
+from local_ai.infrastructure.workflow_template_store import WorkflowTemplateStore
 
 
 def _writer(config: dict) -> OllamaAdapter:
@@ -180,6 +182,10 @@ def _rag_service(config: dict) -> RagService:
     )
 
 
+def _workflow_templates(config: dict) -> WorkflowTemplateStore:
+    return WorkflowTemplateStore(Path(config["paths"]["workflow_templates"]))
+
+
 def _print_run(run: dict) -> None:
     print(json.dumps(run, ensure_ascii=False, indent=2))
 
@@ -266,6 +272,18 @@ def main() -> int:
     best_parser.add_argument("--timeout", type=float)
 
     sub.add_parser("feedback-stats")
+
+    sub.add_parser("workflow-template-list")
+
+    template_inspect = sub.add_parser("workflow-template-inspect")
+    template_inspect.add_argument("workflow")
+
+    template_render = sub.add_parser("workflow-template-render")
+    template_render.add_argument("template_id")
+    template_render.add_argument("--positive", default="")
+    template_render.add_argument("--negative", default="")
+    template_render.add_argument("--seed", type=int)
+    template_render.add_argument("--output", required=True)
 
     train_parser = sub.add_parser("train")
     train_parser.add_argument("dataset_config")
@@ -515,6 +533,39 @@ def main() -> int:
     if args.command == "feedback-stats":
         stats = _feedback_store(config).stats()
         print(json.dumps(stats, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "workflow-template-list":
+        for template in _workflow_templates(config).list():
+            print(f"{template['template_id']}  {template['name']}")
+        return 0
+
+    if args.command == "workflow-template-inspect":
+        service = WorkflowTemplateService(_workflow_templates(config))
+        print(
+            json.dumps(
+                service.inspect(Path(args.workflow)),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    if args.command == "workflow-template-render":
+        service = WorkflowTemplateService(_workflow_templates(config))
+        rendered = service.render(
+            args.template_id,
+            positive_prompt=args.positive,
+            negative_prompt=args.negative,
+            seed=args.seed,
+        )
+        output = Path(args.output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            json.dumps(rendered, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        print(output)
         return 0
 
     if args.command == "train":
