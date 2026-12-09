@@ -2,303 +2,285 @@
 
 ## 1. 目的
 
-本リポジトリは、ローカル環境で動作する生成AI基盤を、次の3系統に分離して構築する。
+本リポジトリは、ローカル環境で動作する生成AI基盤を、収集・文章生成・画像生成・学習・評価・人間レビューまで一貫して扱う。
 
-1. **Collector / Training Manager**
-   - 文章・画像の収集
-   - 出典・ライセンス情報の保存
-   - データ品質検査
+現在の主要サブシステムは以下。
+
+1. **Collector / Dataset Manager**
+   - 画像収集
+   - Web文章収集
+   - provenance / license保存
    - 重複排除
-   - 自動タグ付け・キャプション
-   - 学習データセット生成
-   - LoRA学習の起動と成果物管理
+   - semantic filter
+   - tag / caption
+   - raw / review / gold / rejected管理
 
-2. **Writer AI**
-   - ローカルLLMによる文章生成
-   - 将来的なRAG連携
-   - プロジェクト設定・世界観・キャラクター資料の参照
-   - 必要に応じたLoRA/QLoRA等の追加学習
+2. **Writer AI / RAG**
+   - Ollama経由のローカルLLM
+   - Character Profile文脈
+   - Markdown/TXTのRAG
+   - Web収集資料のKnowledge化
 
-3. **Image AI**
-   - ComfyUIを中心としたローカル画像生成
-   - Base model / Character LoRA / Style LoRA / Clothing LoRA の分離
-   - Workflow JSONによる再現可能な生成
-   - 将来的な生成結果の自動評価と再学習ループ
+3. **Image AI / ComfyUI**
+   - ComfyUI API Workflow実行
+   - Workflow Template
+   - /object_infoによるnode/input/COMBO候補取得
+   - Character Profileのprompt / LoRA注入
+   - Checkpoint / sampler / scheduler / resolution override
+   - Best-of-N生成
 
-## 2. 設計方針
+4. **Evaluation / Review**
+   - OpenCLIP semantic score
+   - WD Tag required-tag score
+   - human preference score
+   - Character Identity Score
+   - top-k review
+   - human Approve / Reject
 
-### 2.1 責務を分離する
+5. **Training / Feedback**
+   - gold dataset
+   - sd-scripts LoRA training
+   - Training Run Registry
+   - human review feedback
 
-1つの巨大なプログラムに収集・生成・学習を詰め込まず、各機能を独立したモジュールとして持つ。
+6. **GUI / Preset / Queue**
+   - Gradio統合GUI
+   - Generation Preset
+   - category / purpose / tags
+   - Generation Queueによる複数Preset逐次実行
 
-```text
-User / CLI
-   |
-   v
-Application Layer
-   |
-   +-- Collector Service
-   +-- Writer Service
-   +-- Image Service
-   +-- Training Service
-   |
-   v
-Adapters
-   |
-   +-- Openverse
-   +-- Ollama
-   +-- ComfyUI
-   +-- sd-scripts
-```
+## 2. 基本方針
 
-外部ツール固有の処理をAdapter層へ閉じ込めることで、将来的に以下を差し替えやすくする。
-
-- Openverse -> 別の許諾済みデータソース
-- Ollama -> LM Studio / llama.cpp / vLLM
-- ComfyUI -> 別の画像推論バックエンド
-- sd-scripts -> Diffusers trainer / 別学習基盤
-
-### 2.2 設定をコードから分離する
-
-モデル名、URL、閾値、学習条件、データ保存先などは原則として `config.yaml` に置く。
-
-秘密情報は `.env` に分離し、Gitへコミットしない。
-
-### 2.3 データの状態を明示する
-
-データセットは以下の段階に分ける。
+### 2.1 Layer分離
 
 ```text
-raw
-  |
-  v
-review
-  |   |  -> rejected
-  v
-gold
+GUI / CLI
+   ↓
+Application Services
+   ↓
+Domain Ports / Models
+   ↓
+Adapters / Infrastructure
+   ↓
+Ollama / ComfyUI / Openverse / sd-scripts / SQLite / Filesystem
 ```
 
-- `raw`: 収集直後
-- `review`: 自動検査を通過した候補
-- `gold`: 人間が正解と確認した基準データ
-- `rejected`: 重複・破損・低品質・不適合
+UIやCLIへ外部API固有処理を書かない。
 
-自動処理だけで `gold` に昇格させない。
-
-### 2.4 出典・ライセンスを追跡可能にする
-
-各収集画像には可能な限り以下を保存する。
-
-- 元画像URL
-- 元ページURL
-- 提供元
-- 作者
-- ライセンス
-- ライセンスURL
-- 収集日時
-- 検索語
-- 自動判定結果
-
-これにより後から削除・再構築・利用可否確認を行えるようにする。
-
-### 2.5 学習対象を分ける
-
-画像LoRAは少なくとも以下を別管理する。
+### 2.2 データ状態を明示する
 
 ```text
-Character LoRA
-Style LoRA
-Clothing / Asset LoRA
+raw -> review -> gold
+         └-----> rejected
 ```
 
-キャラクター同一性、画風、衣装概念を混在させない。
+自動処理だけでgoldへ昇格しない。
 
-## 3. システム構成
+### 2.3 Character / Workflow / Presetを分離する
+
+```text
+Character Profile
+  = identity / prompt / LoRA / references
+
+Workflow Template
+  = ComfyUI graph + semantic input bindings
+
+Generation Preset
+  = use-case specific combination and overrides
+
+Generation Queue
+  = ordered execution of presets
+```
+
+同じCharacterを複数用途で再利用し、LoRA変更時にPresetを大量更新しない。
+
+### 2.4 外部情報を追跡可能にする
+
+収集データは可能な限りsource URL、creator、license、query、collected_atを保持する。
+
+### 2.5 自動評価を教師データの正解にしない
+
+```text
+automatic score -> review candidate
+human approve    -> gold
+gold             -> training
+```
+
+自己生成物の誤りが自動再学習で固定化されることを避ける。
+
+## 3. 現行システム構成
 
 ```text
 local-ai-platform/
 ├── docs/
 │   ├── 00_overall_design.md
 │   ├── 01_detailed_design.md
+│   ├── design/
 │   └── adr/
-├── src/
-│   └── local_ai/
-│       ├── application/
-│       ├── domain/
-│       ├── adapters/
-│       └── infrastructure/
-├── scripts/
-├── training/
-│   └── configs/
-├── workflows/
+├── src/local_ai/
+│   ├── application/
+│   ├── domain/
+│   ├── adapters/
+│   ├── infrastructure/
+│   └── ui/
 ├── datasets/
-│   ├── raw/
-│   ├── review/
-│   ├── gold/
-│   ├── rejected/
-│   └── metadata/
-├── tests/
-├── config.example.yaml
-├── .env.example
-├── requirements.txt
-├── pyproject.toml
-└── README.md
+├── knowledge/
+├── training/
+├── workflows/
+├── data/
+├── outputs/
+└── tests/
 ```
 
-## 4. 技術選定
+## 4. 主要技術
 
-### 4.1 文章生成
+- Writer: Ollama
+- Image generation: ComfyUI
+- Image collection: Openverse
+- Semantic/image embedding: OpenCLIP
+- Anime tagger: WD Tagger
+- Caption: Transformers image-to-text
+- Web text extraction: Trafilatura
+- RAG store: SQLite
+- Training: sd-scripts
+- GUI: Gradio
+- Local state: JSON / JSONL / SQLite
 
-初期バックエンドは **Ollama**。
-
-理由:
-- ローカルAPIが単純
-- モデル差し替えが容易
-- CLIとHTTP APIの両方が使える
-
-将来的にはWriter Adapterを差し替え可能とする。
-
-### 4.2 画像生成
-
-初期バックエンドは **ComfyUI**。
-
-理由:
-- WorkflowをJSONとして保存可能
-- LoRAやControlNet等を組み合わせやすい
-- API経由で自動実行可能
-
-### 4.3 画像収集
-
-初期データソースは **Openverse API**。
-
-理由:
-- 出典・ライセンス情報を伴う検索が可能
-- API経由で自動化しやすい
-
-無差別スクレイピングは初期実装に含めない。
-
-### 4.4 画像学習
-
-初期学習バックエンドは **kohya-ss/sd-scripts**。
-
-公式ドキュメントでは `train_network.py` と `.toml` のデータセット定義を利用でき、LoRA学習・複数データセット・サブセット別設定に対応している。
-
-## 5. 拡張性のためのルール
-
-### 5.1 新しい外部サービスを追加する場合
-
-DomainやApplication層へ直接HTTP処理を書かない。
-
-Adapterを追加し、Interface越しに利用する。
-
-### 5.2 設定項目を追加する場合
-
-- デフォルト値を `config.example.yaml` に追記
-- コード内に固定値を散らさない
-- 設計変更が大きい場合はADRを追加
-
-### 5.3 学習方式を追加する場合
-
-Trainer Interfaceを実装する。
-
-例:
+## 5. 主要生成フロー
 
 ```text
-SdScriptsTrainer
-DiffusersTrainer
-FutureTrainer
+Character Profile
+      +
+Workflow Template
+      +
+Generation Preset
+      ↓
+runtime workflow rendering
+      ↓
+ComfyUI
+      ↓
+N candidates
+      ↓
+semantic + tags + preference + identity
+      ↓
+top-k
+      ↓
+Review
+      ↓
+Approve
+      ↓
+Gold
+      ↓
+LoRA training
 ```
 
-### 5.4 データフォーマットを変更する場合
+複数Presetをまとめて扱う場合:
 
-Metadata schemaのバージョンを上げる。
+```text
+Preset selection
+  ↓
+Generation Queue
+  ↓
+Preset A -> Preset B -> Preset C
+  ↓
+各Presetごとに上記生成/評価フロー
+```
 
-既存データを壊さず移行できるようにMigrationを用意する。
+ComfyUI側では `POST /prompt` がWorkflowをサーバー実行キューへ追加し、`/queue` と `/history/{prompt_id}` で実行状態を取得できる。アプリ側Generation Queueはこれとは別に「Preset単位の作業列」を管理する。 
 
 ## 6. 非機能要件
 
 ### 保守性
 
-- 1ファイル1責務を優先
-- 関数・クラスは小さく保つ
-- 外部API依存をAdapterへ隔離
-- READMEより詳細な仕様はdocsへ置く
-
-### 可観測性
-
-初期段階から以下をログへ残す。
-
-- 処理開始/終了
-- 対象件数
-- 成功件数
-- 失敗件数
-- エラー理由
-- 外部APIレスポンス異常
+- 詳細設計は責務別に `docs/design/` へ分割
+- 1テーマ1設計ファイル
+- UI callbackに業務ロジックを集約しない
+- 外部依存はAdapterへ隔離
+- 大きな判断はADRへ記録
 
 ### 再現性
 
-生成・学習時は以下を保存できる構造とする。
+保存可能にする:
 
-- 使用モデル
+- Character
+- Workflow Template
+- Generation Preset
+- model/checkpoint
 - LoRA
-- Workflow
-- Prompt
-- Seed
-- 設定
-- 学習データセットVersion
+- sampler/scheduler
+- width/height
+- prompts
+- seed
+- candidate count/top-k
+- ranking weights
 
-## 7. セキュリティ・運用
+### 可観測性
 
-Gitへコミットしないもの:
+- collection status
+- training run
+- generation queue item status
+- evaluation manifest
+- feedback stats
 
-- `.env`
-- API token
-- モデル本体
-- LoRA成果物
-- 大量の収集画像
-- private dataset
-- ComfyUI生成物
+### 安全な失敗
 
-## 8. 初期マイルストーン
+- 1 item失敗で全データを壊さない
+- Queue item失敗はstatus/errorを保存
+- 自動処理でgoldへ昇格しない
 
-### Phase 1
+## 7. 永続データ
 
-- 設計文書
-- CLI
-- config loader
-- Ollama接続
-- Openverse検索/収集
-- 画像基本検査
-- pHash重複排除
-- ComfyUI API呼び出し
-- sd-scripts起動ラッパー
-
-### Phase 2
-
-- CLIP意味類似度
-- WD Tagger
-- VLM Caption
-- review -> gold 管理UI/CLI
-- RAG
-
-### Phase 3
-
-- 自動評価
-- 自動学習ループ
-- 学習Run管理
-- モデル比較
-- Web UI
-
-## 9. 設計変更の管理
-
-大きな判断は `docs/adr/` に記録する。
-
-例:
+Git管理しないものを含む主要ローカル状態:
 
 ```text
-ADR-0001: Ollamaを初期Writer backendに採用
-ADR-0002: ComfyUIをImage backendに採用
-ADR-0003: Dataset lifecycleをraw/review/gold/rejectedに分離
+data/
+├── characters/
+├── workflow_templates/
+├── generation_presets/
+├── generation_queue.sqlite3
+├── feedback.sqlite3
+├── runs.sqlite3
+└── rag.sqlite3
 ```
 
-この文書は固定仕様ではなく、実装とともに更新する。
+大量生成物・モデル・秘密情報はGitへコミットしない。
+
+## 8. 現在の実装段階
+
+### 実装済み
+
+- Collector / metadata / dedup / semantic filter
+- WD Tagger / caption
+- RAG
+- Review UI / gold lifecycle
+- Training run registry
+- Generated image evaluation
+- Best-of-N
+- Human preference feedback
+- Character Profile / Identity Score
+- Integrated GUI
+- Workflow Template injection
+- /object_info binding UI
+- live COMBO catalogs
+- Generation Preset
+- preset-specific resolution/ranking
+
+### 現在実装中
+
+- Generation Preset category / purpose / tags
+- Generation Queue
+- 複数Preset逐次実行
+
+## 9. 設計文書管理
+
+詳細設計は `docs/design/` を正本とする。
+
+`docs/01_detailed_design.md` は索引のみとし、今後の詳細追記先にはしない。
+
+更新規則:
+
+- システム境界変更 -> 本書
+- 機能仕様変更 -> 対応する `docs/design/*.md`
+- 技術判断 -> ADR
+- 利用方法 -> root README
+- docs構造 -> `docs/README.md`
