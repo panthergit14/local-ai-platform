@@ -577,6 +577,23 @@ evaluation manifest:
 outputs/evaluations/*.jsonl
 ~~~
 
+## Bulk Review Workspace
+
+Dataset / Reviewは大量画像向けのバルク選別に対応しています。
+
+~~~text
+Review collection
+  -> filename / caption filter
+  -> paged Gallery (25 / 50 / 100 / 200)
+  -> click thumbnails to toggle selection
+  -> Select page / Invert page / Clear selection
+  -> Approve selected -> gold / Reject selected
+~~~
+
+Galleryの選択状態はページ移動後も保持されます。collectionを変更するとselectionはclearされます。
+
+単一画像のPreview、caption/tags編集、Approve / Rejectも引き続き利用できます。
+
 ## Review / Feedback
 
 Review UI単体も起動できます。
