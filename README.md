@@ -98,14 +98,17 @@ cp config.example.yaml config.yaml
 Windows PowerShell:
 
 ~~~powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
+if (-not (Test-Path -LiteralPath .\.venv\Scripts\python.exe)) {
+    python -m venv .venv
+}
 
-pip install -e .
-pip install -r requirements-ui.txt
-pip install -r requirements-ml.txt
+.\.venv\Scripts\python.exe -m pip install -e . -r requirements-ui.txt -r requirements-ml.txt
 
-Copy-Item config.example.yaml config.yaml
+if (-not (Test-Path -LiteralPath config.yaml)) {
+    Copy-Item -LiteralPath config.example.yaml -Destination config.yaml
+}
+
+.\.venv\Scripts\local-ai.exe --help
 ~~~
 
 Ollama側では文章生成モデルとembeddingモデルを用意します。
