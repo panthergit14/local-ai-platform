@@ -5,6 +5,7 @@ from pathlib import Path
 
 from local_ai.adapters.comfyui import ComfyUIAdapter
 from local_ai.adapters.ollama import OllamaAdapter
+from local_ai.adapters.ollama_embedding import OllamaEmbeddingAdapter
 from local_ai.adapters.openclip_filter import OpenCLIPSemanticFilter
 from local_ai.adapters.openverse import OpenverseAdapter
 from local_ai.adapters.sd_scripts import SdScriptsAdapter
@@ -17,10 +18,12 @@ from local_ai.application.preparation_service import (
     SemanticFilterService,
     SidecarService,
 )
+from local_ai.application.rag_service import RagService
 from local_ai.application.training_service import TrainingService
 from local_ai.application.writer_service import WriterService
 from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.config import load_config
+from local_ai.infrastructure.sqlite_vector_store import SQLiteVectorStore
 
 
 def _writer(config: dict) -> OllamaAdapter:
@@ -90,6 +93,22 @@ def _semantic_service(
     )
 
 
+def _rag_service(config: dict) -> RagService:
+    rag = config["rag"]
+    embedder = OllamaEmbeddingAdapter(
+        base_url=config["writer"]["base_url"],
+        model=str(rag.get("embedding_model", "qwen3-embedding:0.6b")),
+    )
+    store = SQLiteVectorStore(Path(config["paths"]["rag_database"]))
+    return RagService(
+        embedder=embedder,
+        store=store,
+        writer=_writer(config),
+        chunk_chars=int(rag.get("chunk_chars", 1800)),
+        overlap_chars=int(rag.get("overlap_chars", 200)),
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Local AI platform")
     parser.add_argument("--config", default="config.yaml")
@@ -128,6 +147,13 @@ def main() -> int:
     review_parser = sub.add_parser("review")
     review_parser.add_argument("folder")
 
+    rag_index_parser = sub.add_parser("rag-index")
+    rag_index_parser.add_argument("path")
+
+    rag_ask_parser = sub.add_parser("rag-ask")
+    rag_ask_parser.add_argument("question")
+    rag_ask_parser.add_argument("--top-k", type=int)
+
     image_parser = sub.add_parser("image")
     image_parser.add_argument("workflow")
 
@@ -146,9 +172,11 @@ def main() -> int:
             Path(config["paths"]["sd_scripts"]),
             str(config["training"].get("python", "python")),
         )
+        rag_database = Path(config["paths"]["rag_database"])
         print(f"Ollama:     {'OK' if writer.health() else 'NOT REACHABLE'}")
         print(f"ComfyUI:    {'OK' if image.health() else 'NOT REACHABLE'}")
         print(f"sd-scripts: {'OK' if trainer.exists() else 'NOT INSTALLED'}")
+        print(f"RAG DB:     {rag_database}")
         return 0
 
     if args.command == "write":
@@ -238,6 +266,24 @@ def main() -> int:
         moved, destination = service.promote(Path(args.folder))
         print(f"moved to review: {moved}")
         print(f"destination: {destination}")
+        return 0
+
+    if args.command == "rag-index":
+        files, chunks = _rag_service(config).index(Path(args.path))
+        print(f"indexed files: {files}")
+        print(f"stored chunks: {chunks}")
+        return 0
+
+    if args.command == "rag-ask":
+        top_k = args.top_k or int(config["rag"].get("top_k", 5))
+        answer, hits = _rag_service(config).ask(args.question, top_k=top_k)
+        print(answer)
+        print("\nSources:")
+        for hit in hits:
+            print(
+                f"- {hit.source}#chunk-{hit.chunk_index} "
+                f"(score={hit.score:.4f})"
+            )
         return 0
 
     if args.command == "image":
