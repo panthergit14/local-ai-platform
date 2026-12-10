@@ -428,6 +428,60 @@ Queue item status:
 
 ComfyUI自身も POST /prompt でWorkflowを実行キューへ追加します。本プロジェクトのGeneration Queueは、その一段上でPreset / Asset Set単位の作業順序を管理します。
 
+## High-performance hardware profile
+
+NVIDIA GPU + multi-core CPU + NVMe環境では、既定設定が高速化を自動利用します。
+
+~~~text
+OpenCLIP
+  CUDA + batch=32 + TF32
+
+WD Tagger
+  ONNX CUDAExecutionProvider + batch=16
+  CUDA unavailable -> CPU fallback
+
+Captioner
+  CUDA + batch=8 + BF16 autocast
+
+sd-scripts
+  BF16
+  SDPA
+  latent cache to disk
+  persistent DataLoader workers
+  max DataLoader workers = 4
+~~~
+
+`config.example.yaml` はlocal `config.yaml` のdefaultとしてdeep mergeされるため、
+既存configに新規キーがなくても新しい性能設定を継承します。local側に同じキーを書けばoverrideできます。
+
+### NVIDIA ONNX Runtime
+
+WD TaggerをNVIDIA GPUで実行する場合はCPU版ONNX Runtimeの代わりにGPU版を使用します。
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip uninstall -y onnxruntime
+.\.venv\Scripts\python.exe -m pip install -r requirements-nvidia.txt
+~~~
+
+確認:
+
+~~~powershell
+.\.venv\Scripts\local-ai.exe doctor
+~~~
+
+`ONNX EP` に `CUDAExecutionProvider`、`CUDA` に `AVAILABLE` が表示されればGPU経路が利用可能です。
+
+ONNX Runtime CUDA EPは利用可能なCUDA/cuDNN DLLをpreloadしてからsessionを作成し、
+失敗時はCPUExecutionProviderへfallbackします。
+
+### Training performance notes
+
+`--cache_latents --cache_latents_to_disk` はVAE計算を再利用して大規模datasetの反復学習を高速化します。
+このcacheを使う場合、sd-scripts側の一部画像augmentationは利用できません。
+
+`--cache_text_encoder_outputs` はさらに高速化できますが、Text Encoder LoRAを学習できなくなるため、
+汎用defaultにはしていません。UNet/DiTのみを学習する用途では追加候補です。
+
 ## Dataset lifecycle
 
 ~~~text
