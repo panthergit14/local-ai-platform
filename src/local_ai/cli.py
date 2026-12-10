@@ -55,6 +55,9 @@ def _semantic_filter(config: dict) -> OpenCLIPSemanticFilter:
         model_name=str(semantic.get("model_name", "ViT-B-32")),
         pretrained=str(semantic.get("pretrained", "laion2b_s34b_b79k")),
         device=str(semantic.get("device", "auto")),
+        batch_size=int(semantic.get("batch_size", 32)),
+        enable_tf32=bool(semantic.get("enable_tf32", True)),
+        cudnn_benchmark=bool(semantic.get("cudnn_benchmark", True)),
     )
 
 
@@ -69,6 +72,8 @@ def _tagger(config: dict) -> WDTaggerAdapter:
         ),
         general_threshold=float(tagger.get("general_threshold", 0.35)),
         character_threshold=float(tagger.get("character_threshold", 0.85)),
+        device=str(tagger.get("device", "auto")),
+        batch_size=int(tagger.get("batch_size", 16)),
     )
 
 
@@ -83,6 +88,8 @@ def _captioner(config: dict) -> TransformersCaptioner:
             )
         ),
         device=None if device is None else int(device),
+        batch_size=int(captioner.get("batch_size", 8)),
+        dtype=str(captioner.get("dtype", "bfloat16")),
     )
 
 
@@ -584,6 +591,10 @@ def main() -> int:
             output_name=args.name,
             base_model=args.base_model,
             mixed_precision=str(config["training"].get("mixed_precision", "bf16")),
+            extra_args=tuple(
+                str(value)
+                for value in config["training"].get("extra_args", [])
+            ),
         )
         run_id, exit_code = service.run_tracked(request)
         print(f"run_id: {run_id}")
