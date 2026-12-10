@@ -265,3 +265,17 @@ profile:
 - epochs
 
 これにより、SD1.x/2.x character LoRAとSDXL domain LoRAへ同じ学習条件を誤適用しない。
+
+
+### 7.5 Export integrity
+
+大量dataset exportでは、既存ファイルの存在だけでは完了判定しない。
+
+- 既存画像は Pillow `Image.verify()` で検証する
+- verify失敗時は破損画像として再exportする
+- 画像は一時ファイルへ書き、close後に `Path.replace()` で確定する
+- captionも一時ファイル経由で確定する
+- interrupted writeによりpartial outputを残しにくくする
+
+training開始前には全画像を検証可能なvalidation scriptを提供し、
+破損画像と対応sidecarを隔離または再生成できるようにする。
