@@ -702,6 +702,66 @@ CPU/SSD状況に応じて調整できます。
 
 `datasets/hf/` と `datasets/training/` は再取得・再生成可能な大容量データのためGit管理しません。
 
+## Curated Danbooru 2026 domain LoRA
+
+現在の338,010枚前後のexport済み画像を使う初期profileです。
+
+Dataset config:
+
+~~~text
+training/configs/curated_danbooru_2026.toml
+~~~
+
+既定条件:
+
+~~~text
+resolution            1024
+batch_size            1
+bucket                enabled
+bucket_no_upscale     true
+min/max bucket        512 / 1536
+repeats               1
+network_dim           64
+network_alpha         32
+optimizer             AdamW8bit
+learning_rate         1e-4
+unet_lr               1e-4
+text_encoder_lr       5e-6
+scheduler             cosine
+warmup                500 steps
+epochs                1
+mixed precision       bf16
+gradient checkpoint   enabled
+attention             SDPA
+latent cache          disk
+~~~
+
+実行:
+
+~~~powershell
+.\.venv\Scripts\local-ai.exe train training\configs\curated_danbooru_2026.toml --base-model "C:\path\to\base_model.safetensors" --name anime_domain_v1
+~~~
+
+GPU使用状況は別PowerShellで確認できます。
+
+~~~powershell
+nvidia-smi -l 1
+~~~
+
+追加datasetを後から混ぜる場合は、既存フォルダへコピーして混ぜるのではなくTOMLへsubsetを追加します。
+
+~~~toml
+  [[datasets.subsets]]
+  image_dir = "datasets/training/curated_danbooru_2026"
+  num_repeats = 1
+
+  [[datasets.subsets]]
+  image_dir = "datasets/training/another_dataset"
+  num_repeats = 1
+~~~
+
+比率を強めたいdatasetだけ `num_repeats` を増やします。
+
 ## LoRA training
 
 sd-scripts を external/sd-scripts に配置するか、config.yaml のpathを変更します。
