@@ -197,6 +197,34 @@ def _print_run(run: dict) -> None:
     print(json.dumps(run, ensure_ascii=False, indent=2))
 
 
+def _hardware_lines() -> list[str]:
+    lines: list[str] = []
+    try:
+        import torch
+
+        lines.append(f"PyTorch:    {torch.__version__}")
+        lines.append(
+            f"CUDA:       {'AVAILABLE' if torch.cuda.is_available() else 'NOT AVAILABLE'}"
+        )
+        if torch.cuda.is_available():
+            lines.append(f"GPU:        {torch.cuda.get_device_name(0)}")
+            lines.append(
+                f"BF16:       {'YES' if torch.cuda.is_bf16_supported() else 'NO'}"
+            )
+    except ImportError:
+        lines.append("PyTorch:    NOT INSTALLED")
+
+    try:
+        import onnxruntime as ort
+
+        providers = ", ".join(ort.get_available_providers())
+        lines.append(f"ONNX EP:    {providers}")
+    except ImportError:
+        lines.append("ONNX EP:    NOT INSTALLED")
+
+    return lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Local AI platform")
     parser.add_argument("--config", default="config.yaml")
@@ -326,6 +354,8 @@ def main() -> int:
         print(f"Ollama:     {'OK' if writer.health() else 'NOT REACHABLE'}")
         print(f"ComfyUI:    {'OK' if image.health() else 'NOT REACHABLE'}")
         print(f"sd-scripts: {'OK' if trainer.exists() else 'NOT INSTALLED'}")
+        for line in _hardware_lines():
+            print(line)
         print(f"RAG DB:     {config['paths']['rag_database']}")
         print(f"Runs DB:    {config['paths']['runs_database']}")
         return 0
