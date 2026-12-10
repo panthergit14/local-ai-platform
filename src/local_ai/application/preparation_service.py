@@ -24,13 +24,21 @@ class SemanticFilterService:
         self.metadata = metadata
 
     def run(self, folder: Path, query: str) -> tuple[int, int]:
+        paths = [
+            path
+            for path in sorted(folder.rglob("*"))
+            if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
+        ]
+
+        score_many = getattr(self.scorer, "score_many", None)
+        if callable(score_many):
+            scores = score_many(paths, query)
+        else:
+            scores = [self.scorer.score(path, query) for path in paths]
+
         kept = 0
         rejected = 0
-        for path in sorted(folder.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in IMAGE_SUFFIXES:
-                continue
-
-            score = self.scorer.score(path, query)
+        for path, score in zip(paths, scores):
             if score < self.threshold:
                 sidecar = path.with_suffix(".txt")
                 target = move_unique(path, self.rejected_dir)
@@ -69,29 +77,39 @@ class SidecarService:
     def tag_folder(self, folder: Path) -> int:
         if self.tagger is None:
             raise RuntimeError("Tagger is not configured.")
-        written = 0
-        for image in self._images(folder):
-            tags = self.tagger.tag(image)
+
+        images = list(self._images(folder))
+        tag_many = getattr(self.tagger, "tag_many", None)
+        if callable(tag_many):
+            tags_by_image = tag_many(images)
+        else:
+            tags_by_image = [self.tagger.tag(image) for image in images]
+
+        for image, tags in zip(images, tags_by_image):
             image.with_suffix(".txt").write_text(
                 ", ".join(tags),
                 encoding="utf-8",
             )
-            written += 1
-        return written
+        return len(images)
 
     def caption_folder(self, folder: Path, append: bool = False) -> int:
         if self.captioner is None:
             raise RuntimeError("Captioner is not configured.")
-        written = 0
-        for image in self._images(folder):
-            caption = self.captioner.caption(image)
+
+        images = list(self._images(folder))
+        caption_many = getattr(self.captioner, "caption_many", None)
+        if callable(caption_many):
+            captions = caption_many(images)
+        else:
+            captions = [self.captioner.caption(image) for image in images]
+
+        for image, caption in zip(images, captions):
             sidecar = image.with_suffix(".txt")
             if append and sidecar.exists():
                 current = sidecar.read_text(encoding="utf-8").strip()
                 caption = f"{current}\n{caption}".strip()
             sidecar.write_text(caption, encoding="utf-8")
-            written += 1
-        return written
+        return len(images)
 
     @staticmethod
     def _images(folder: Path):
