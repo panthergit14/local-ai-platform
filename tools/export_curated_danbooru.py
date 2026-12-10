@@ -29,6 +29,17 @@ def format_duration(seconds: float | None) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
+def _valid_image(path: Path) -> bool:
+    if not path.exists():
+        return False
+    try:
+        with Image.open(path) as image:
+            image.verify()
+        return True
+    except Exception:
+        return False
+
+
 def export_one(
     image_bytes: bytes,
     prompt: object,
@@ -41,31 +52,52 @@ def export_one(
     image_path = output / f"{stem}.webp"
     caption_path = output / f"{stem}.txt"
 
-    image_exists = image_path.exists()
+    image_valid = _valid_image(image_path)
     caption_exists = caption_path.exists()
 
-    if image_exists and caption_exists:
+    if image_valid and caption_exists:
         return "skipped", None
 
+    temp_image = image_path.with_suffix(".webp.tmp")
+    temp_caption = caption_path.with_suffix(".txt.tmp")
+
     try:
-        if not image_exists:
+        if not image_valid:
+            if image_path.exists():
+                image_path.unlink()
+            if temp_image.exists():
+                temp_image.unlink()
+
             with Image.open(io.BytesIO(image_bytes)) as source:
                 converted = source.convert("RGB")
                 converted.save(
-                    image_path,
+                    temp_image,
                     "WEBP",
                     quality=quality,
                     method=method,
                 )
 
+            if not _valid_image(temp_image):
+                raise RuntimeError("exported WebP failed verification")
+            temp_image.replace(image_path)
+
         if not caption_exists:
-            caption_path.write_text(
+            if temp_caption.exists():
+                temp_caption.unlink()
+            temp_caption.write_text(
                 "" if prompt is None else str(prompt),
                 encoding="utf-8",
             )
+            temp_caption.replace(caption_path)
 
         return "exported", None
     except Exception as exc:
+        for temp in (temp_image, temp_caption):
+            try:
+                if temp.exists():
+                    temp.unlink()
+            except OSError:
+                pass
         return "failed", f"id={stem} error={exc}"
 
 
