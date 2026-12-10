@@ -120,3 +120,67 @@ Review collectionは以下で絞り込む。
 - single-image Preview / caption edit / Approve / Rejectを維持する
 - collection変更時にselectionがclearされる
 - CIが成功する
+
+
+## 7. Large Dataset Export
+
+Hugging Face等の外部datasetをsd-scripts向け画像 + caption sidecarへ展開する処理は、
+再生成可能な前処理として扱い、dataset本体はGit管理しない。
+
+### 7.1 Execution model
+
+大量画像のdecode / convert / encodeはGPU前提にせず、CPU + NVMeを優先する。
+
+- PyArrow Parquet reader: `use_threads=True`
+- Pillow: separate Image objectsをThreadPoolExecutorで並列処理
+- default workers: 12
+- default batch size: 256
+- WebP quality: 95
+- WebP method: 0 (speed-first)
+
+workers / batch size / quality / methodはCLI optionで上書きできる。
+
+### 7.2 Resume / failure handling
+
+- image + captionが両方存在するrowはskip
+- imageだけ存在する場合はcaptionのみ補完可能
+- captionだけ存在する場合はimageを生成する
+- 1画像のdecode/encode失敗で全exportを停止しない
+- failed itemはid / shard / errorを標準出力へ表示する
+- 再実行により未完了分だけ継続できる
+
+### 7.3 Progress
+
+export中は以下を表示する。
+
+- current shard / total shards
+- total rows
+- already complete
+- newly exported
+- failed
+- images/sec
+- elapsed
+- ETA
+
+### 7.4 curated-danbooru-2026
+
+既定script:
+
+`tools/export_curated_danbooru.py`
+
+既定入力:
+
+`datasets/hf/curated-danbooru-2026`
+
+既定出力:
+
+`datasets/training/curated_danbooru_2026`
+
+出力:
+
+```text
+<booru_id>.webp
+<booru_id>.txt
+```
+
+captionにはdatasetの `prompt` を使用する。
