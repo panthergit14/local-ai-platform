@@ -33,6 +33,11 @@ from local_ai.application.training_service import TrainingService
 from local_ai.application.workflow_template_service import WorkflowTemplateService
 from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.character_store import CharacterProfileStore
+from local_ai.infrastructure.config import (
+    training_profile_args,
+    training_profile_names,
+    training_profile_script,
+)
 from local_ai.infrastructure.feedback_store import FeedbackStore
 from local_ai.infrastructure.generation_preset_store import GenerationPresetStore
 from local_ai.infrastructure.generation_queue_store import GenerationQueueStore
