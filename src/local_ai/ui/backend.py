@@ -1213,6 +1213,7 @@ class GuiBackend:
         trainer = SdScriptsAdapter(
             Path(self.config["paths"]["sd_scripts"]),
             str(self.config["training"].get("python", "python")),
+            training_profile_script(self.config, profile),
         )
         service = TrainingService(
             trainer,
