@@ -9,8 +9,4 @@ enable_bucket = true
 
   [[datasets.subsets]]
   image_dir = "datasets/gold/example"
-  num_repeats = 10
-
-  [[datasets.subsets]]
-  image_dir = "datasets/review/example"
-  num_repeats = 2
+  num_repeats = 1
