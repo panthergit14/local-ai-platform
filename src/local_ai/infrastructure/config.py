@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 import os
 
@@ -10,18 +11,43 @@ class ConfigError(RuntimeError):
     """Raised when configuration cannot be loaded."""
 
 
-def load_config(path: str | Path = "config.yaml") -> dict:
-    """Load local config, falling back to config.example.yaml."""
-    requested = Path(path)
-    source = requested if requested.exists() else Path("config.example.yaml")
-    if not source.exists():
-        raise ConfigError("Neither config.yaml nor config.example.yaml exists.")
-
+def _read_yaml(path: Path) -> dict:
     try:
-        with source.open("r", encoding="utf-8") as handle:
-            config = yaml.safe_load(handle) or {}
+        with path.open("r", encoding="utf-8") as handle:
+            return yaml.safe_load(handle) or {}
     except (OSError, yaml.YAMLError) as exc:
         raise ConfigError(f"Failed to load configuration: {exc}") from exc
+
+
+def _deep_merge(defaults: dict, overrides: dict) -> dict:
+    merged = deepcopy(defaults)
+    for key, value in overrides.items():
+        if (
+            key in merged
+            and isinstance(merged[key], dict)
+            and isinstance(value, dict)
+        ):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def load_config(path: str | Path = "config.yaml") -> dict:
+    """Load config with config.example.yaml as forward-compatible defaults.
+
+    Local config values always win, while newly introduced nested defaults are
+    inherited automatically when an older config.yaml omits them.
+    """
+    requested = Path(path)
+    example = Path("config.example.yaml")
+
+    if not requested.exists() and not example.exists():
+        raise ConfigError("Neither config.yaml nor config.example.yaml exists.")
+
+    defaults = _read_yaml(example) if example.exists() else {}
+    overrides = _read_yaml(requested) if requested.exists() else {}
+    config = _deep_merge(defaults, overrides)
 
     config.setdefault("writer", {})
     config.setdefault("image", {})
