@@ -28,7 +28,8 @@ datasets/rejected/*
 !datasets/rejected/.gitkeep
 datasets/metadata/*
 !datasets/metadata/.gitkeep
-
+datasets/hf/
+datasets/training/*
 # User-specific workflows
 workflows/private/
 
