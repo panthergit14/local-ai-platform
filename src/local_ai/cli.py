@@ -31,7 +31,7 @@ from local_ai.application.workflow_template_service import WorkflowTemplateServi
 from local_ai.application.writer_service import WriterService
 from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.character_store import CharacterProfileStore
-from local_ai.infrastructure.config import load_config
+from local_ai.infrastructure.config import load_config, training_profile_args
 from local_ai.infrastructure.feedback_store import FeedbackStore
 from local_ai.infrastructure.metadata_store import MetadataStore
 from local_ai.infrastructure.run_registry import TrainingRunRegistry
@@ -324,6 +324,7 @@ def main() -> int:
     train_parser.add_argument("dataset_config")
     train_parser.add_argument("--base-model")
     train_parser.add_argument("--name", default="local_ai_lora")
+    train_parser.add_argument("--profile")
 
     runs_parser = sub.add_parser("runs")
     runs_parser.add_argument("--limit", type=int, default=20)
@@ -621,10 +622,7 @@ def main() -> int:
             output_name=args.name,
             base_model=args.base_model,
             mixed_precision=str(config["training"].get("mixed_precision", "bf16")),
-            extra_args=tuple(
-                str(value)
-                for value in config["training"].get("extra_args", [])
-            ),
+            extra_args=training_profile_args(config, args.profile),
         )
         run_id, exit_code = service.run_tracked(request)
         print(f"run_id: {run_id}")
