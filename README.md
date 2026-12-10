@@ -726,7 +726,7 @@ network_alpha         32
 optimizer             AdamW8bit
 learning_rate         1e-4
 unet_lr               1e-4
-text_encoder_lr1/2    5e-6 / 5e-6
+text_encoder_lr       5e-6 5e-6
 scheduler             cosine
 warmup                500 steps
 epochs                1
@@ -746,6 +746,10 @@ latent cache          disk
 
 GUIでは **Training** タブの `Training profile` から
 `anime_domain_4060ti_16gb` を選択します。
+
+Current sd-scripts builds expose the SDXL text encoder LoRA learning rate as
+`--text_encoder_lr` with multiple values, so this profile passes
+`--text_encoder_lr 5e-6 5e-6`.
 
 GPU使用状況は別PowerShellで確認できます。
 
