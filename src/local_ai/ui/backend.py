@@ -1214,6 +1214,13 @@ class GuiBackend:
             Path(self.config["paths"]["sd_scripts"]),
             str(self.config["training"].get("python", "python")),
             training_profile_script(self.config, profile),
+            bool(self.config["training"].get("use_accelerate", True)),
+            int(
+                self.config["training"].get(
+                    "num_cpu_threads_per_process",
+                    4,
+                )
+            ),
         )
         service = TrainingService(
             trainer,
