@@ -31,7 +31,11 @@ from local_ai.application.workflow_template_service import WorkflowTemplateServi
 from local_ai.application.writer_service import WriterService
 from local_ai.domain.models import TrainingRequest
 from local_ai.infrastructure.character_store import CharacterProfileStore
-from local_ai.infrastructure.config import load_config, training_profile_args
+from local_ai.infrastructure.config import (
+    load_config,
+    training_profile_args,
+    training_profile_script,
+)
 from local_ai.infrastructure.feedback_store import FeedbackStore
 from local_ai.infrastructure.metadata_store import MetadataStore
 from local_ai.infrastructure.run_registry import TrainingRunRegistry
@@ -610,6 +614,7 @@ def main() -> int:
         trainer = SdScriptsAdapter(
             Path(config["paths"]["sd_scripts"]),
             str(config["training"].get("python", "python")),
+            training_profile_script(config, args.profile),
         )
         service = TrainingService(
             trainer,
