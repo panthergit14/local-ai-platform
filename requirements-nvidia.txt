@@ -7,3 +7,5 @@ huggingface_hub
 onnxruntime-gpu>=1.21
 numpy
 pandas
+bitsandbytes
+accelerate
