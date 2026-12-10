@@ -203,8 +203,7 @@ RTX 4060 Ti 16GB基準の初期profile:
 - optimizer: AdamW8bit
 - learning_rate: 1e-4
 - unet_lr: 1e-4
-- text_encoder_lr1: 5e-6
-- text_encoder_lr2: 5e-6
+- text_encoder_lr: 5e-6 5e-6 (current multi-value CLI form)
 - lr_scheduler: cosine
 - lr_warmup_steps: 500
 - max_train_epochs: 1
