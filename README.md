@@ -616,6 +616,38 @@ local-ai feedback-stats
 
 Preference ScoreはApprove/Reject画像のOpenCLIP embeddingを利用します。
 
+## Curated Danbooru export
+
+`aipracticecafe/curated-danbooru-2026` のParquet shardを、sd-scripts向けのWebP + TXTへ展開できます。
+
+既定値は i7-14700 / NVMe クラスを想定した速度優先設定です。
+
+~~~powershell
+.\.venv\Scripts\python.exe tools\export_curated_danbooru.py
+~~~
+
+既定設定:
+
+~~~text
+source      datasets/hf/curated-danbooru-2026
+output      datasets/training/curated_danbooru_2026
+workers     12
+batch size  256
+WebP        quality=95, method=0
+~~~
+
+既存の `<booru_id>.webp` と `<booru_id>.txt` が両方存在するrowはskipするため、途中終了後も同じコマンドで再開できます。
+
+CPU/SSD状況に応じて調整できます。
+
+~~~powershell
+.\.venv\Scripts\python.exe tools\export_curated_danbooru.py --workers 16 --batch-size 256
+~~~
+
+進捗にはtotal rows、new / skipped / failed、images/sec、elapsed、ETAを表示します。
+
+`datasets/hf/` と `datasets/training/` は再取得・再生成可能な大容量データのためGit管理しません。
+
 ## LoRA training
 
 sd-scripts を external/sd-scripts に配置するか、config.yaml のpathを変更します。
