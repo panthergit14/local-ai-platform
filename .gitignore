@@ -18,6 +18,9 @@ outputs/
 ComfyUI/
 
 # Dataset content is local; keep only placeholders.
+# Downloaded / generated training datasets are reproducible local artifacts.
+datasets/hf/
+datasets/training/
 datasets/raw/*
 !datasets/raw/.gitkeep
 datasets/review/*
