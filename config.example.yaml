@@ -130,9 +130,8 @@ training:
         - "1e-4"
         - --unet_lr
         - "1e-4"
-        - --text_encoder_lr1
+        - --text_encoder_lr
         - "5e-6"
-        - --text_encoder_lr2
         - "5e-6"
         - --lr_scheduler
         - cosine
