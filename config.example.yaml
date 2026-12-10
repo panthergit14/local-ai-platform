@@ -99,6 +99,7 @@ training:
   default_profile: standard_lora
   profiles:
     standard_lora:
+      script: train_network.py
       extra_args:
         - --gradient_checkpointing
         - --network_dim
@@ -114,6 +115,7 @@ training:
         - --max_train_epochs
         - "10"
     anime_domain_4060ti_16gb:
+      script: sdxl_train_network.py
       extra_args:
         - --gradient_checkpointing
         - --network_dim
@@ -126,7 +128,9 @@ training:
         - "1e-4"
         - --unet_lr
         - "1e-4"
-        - --text_encoder_lr
+        - --text_encoder_lr1
+        - "5e-6"
+        - --text_encoder_lr2
         - "5e-6"
         - --lr_scheduler
         - cosine
