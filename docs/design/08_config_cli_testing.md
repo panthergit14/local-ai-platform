@@ -5,6 +5,10 @@
 設定追加時は `config.example.yaml` を同じ変更で更新する。
 ローカル `config.yaml` はGit除外。
 
+load時は `config.example.yaml` の値を再帰的にdefaultとして読み込み、
+既存 `config.yaml` の値でoverrideする。これにより新しい性能設定を追加しても、
+古いローカルconfigへ不足キーを手動転記せず安全に継承できる。
+
 主な永続パス:
 
 - datasets
