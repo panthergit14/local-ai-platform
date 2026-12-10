@@ -700,6 +700,30 @@ CPU/SSD状況に応じて調整できます。
 
 進捗にはtotal rows、new / skipped / failed、images/sec、elapsed、ETAを表示します。
 
+Exporterは既存WebPをPillow `Image.verify()` で検証し、破損ファイルは元Parquetから自動再生成します。
+画像とcaptionは一時ファイルへ書いてからrenameするため、途中停止によるpartial outputを残しにくい構成です。
+
+### Validate exported training images
+
+学習開始前に全WebPを並列検証できます。
+
+~~~powershell
+.\.venv\Scripts\python.exe tools\validate_training_images.py
+~~~
+
+破損画像と対応captionを隔離する場合:
+
+~~~powershell
+.\.venv\Scripts\python.exe tools\validate_training_images.py --quarantine
+~~~
+
+既知の破損画像だけ再生成する場合は、そのWebPだけ削除してExporterを再実行します。
+
+~~~powershell
+Remove-Item datasets\training\curated_danbooru_2026\2586684.webp
+.\.venv\Scripts\python.exe tools\export_curated_danbooru.py
+~~~
+
 `datasets/hf/` と `datasets/training/` は再取得・再生成可能な大容量データのためGit管理しません。
 
 ## Curated Danbooru 2026 domain LoRA
