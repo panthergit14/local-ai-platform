@@ -55,6 +55,12 @@ class WDTaggerAdapter:
         self.general_indexes = list(np.where(dataframe["category"] == 0)[0])
         self.character_indexes = list(np.where(dataframe["category"] == 4)[0])
 
+        if device != "cpu" and hasattr(ort, "preload_dlls"):
+            try:
+                ort.preload_dlls()
+            except Exception:
+                pass
+
         available = ort.get_available_providers()
         if device == "cpu":
             providers = ["CPUExecutionProvider"]
@@ -65,11 +71,20 @@ class WDTaggerAdapter:
 
         options = ort.SessionOptions()
         options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        self.session = ort.InferenceSession(
-            model_path,
-            sess_options=options,
-            providers=providers,
-        )
+        try:
+            self.session = ort.InferenceSession(
+                model_path,
+                sess_options=options,
+                providers=providers,
+            )
+        except Exception:
+            if providers == ["CPUExecutionProvider"]:
+                raise
+            self.session = ort.InferenceSession(
+                model_path,
+                sess_options=options,
+                providers=["CPUExecutionProvider"],
+            )
         self.providers = self.session.get_providers()
 
         _, height, _, _ = self.session.get_inputs()[0].shape
