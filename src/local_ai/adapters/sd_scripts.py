@@ -9,18 +9,24 @@ from local_ai.domain.models import TrainingRequest
 class SdScriptsAdapter:
     """Subprocess adapter for kohya-ss/sd-scripts."""
 
-    def __init__(self, root: Path, python_command: str = "python") -> None:
+    def __init__(
+        self,
+        root: Path,
+        python_command: str = "python",
+        script_name: str = "train_network.py",
+    ) -> None:
         self.root = root
         self.python_command = python_command
+        self.script_name = script_name
 
     def exists(self) -> bool:
-        return (self.root / "train_network.py").exists()
+        return (self.root / self.script_name).exists()
 
     def run(self, request: TrainingRequest) -> int:
-        script = self.root / "train_network.py"
+        script = self.root / self.script_name
         if not script.exists():
             raise FileNotFoundError(
-                f"sd-scripts train_network.py not found under {self.root}"
+                f"sd-scripts {self.script_name} not found under {self.root}"
             )
 
         command = [
