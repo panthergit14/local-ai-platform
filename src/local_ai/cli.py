@@ -615,6 +615,8 @@ def main() -> int:
             Path(config["paths"]["sd_scripts"]),
             str(config["training"].get("python", "python")),
             training_profile_script(config, args.profile),
+            bool(config["training"].get("use_accelerate", True)),
+            int(config["training"].get("num_cpu_threads_per_process", 4)),
         )
         service = TrainingService(
             trainer,
