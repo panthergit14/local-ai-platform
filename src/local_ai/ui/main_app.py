@@ -936,8 +936,8 @@ def launch_main_app(
             status=message,
         )
 
-    def train(dataset_config, base_model, output_name):
-        return backend.train(dataset_config, base_model, output_name)
+    def train(dataset_config, base_model, output_name, profile):
+        return backend.train(dataset_config, base_model, output_name, profile)
 
     def refresh_runs():
         return backend.run_rows()
@@ -1631,10 +1631,21 @@ def launch_main_app(
                     value="training/configs/example.toml",
                 )
                 train_base = gr.Textbox(label="Base model path")
-                train_name = gr.Textbox(
-                    label="Output name",
-                    value="local_ai_lora",
-                )
+                with gr.Row():
+                    train_name = gr.Textbox(
+                        label="Output name",
+                        value="local_ai_lora",
+                    )
+                    train_profile = gr.Dropdown(
+                        choices=backend.training_profiles(),
+                        value=str(
+                            backend.config["training"].get(
+                                "default_profile",
+                                "standard_lora",
+                            )
+                        ),
+                        label="Training profile",
+                    )
                 train_button = gr.Button("Start training", variant="primary")
                 train_status = gr.Textbox(label="Training result")
                 run_refresh = gr.Button("Refresh runs")
@@ -2331,7 +2342,7 @@ def launch_main_app(
 
         train_button.click(
             train,
-            inputs=[train_config, train_base, train_name],
+            inputs=[train_config, train_base, train_name, train_profile],
             outputs=train_status,
         )
         run_refresh.click(
