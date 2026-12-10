@@ -61,3 +61,30 @@ def load_config(path: str | Path = "config.yaml") -> dict:
         config["image"].get("base_url", "http://127.0.0.1:8188"),
     )
     return config
+
+
+def training_profile_names(config: dict) -> list[str]:
+    training = config.get("training", {})
+    profiles = training.get("profiles", {})
+    return sorted(str(name) for name in profiles)
+
+
+def training_profile_args(
+    config: dict,
+    profile: str | None = None,
+) -> tuple[str, ...]:
+    training = config.get("training", {})
+    common = [str(value) for value in training.get("extra_args", [])]
+    selected = profile or str(training.get("default_profile", "") or "")
+    profiles = training.get("profiles", {})
+
+    if not selected:
+        return tuple(common)
+    if selected not in profiles:
+        raise ConfigError(f"Unknown training profile: {selected}")
+
+    profile_args = [
+        str(value)
+        for value in profiles[selected].get("extra_args", [])
+    ]
+    return tuple(common + profile_args)
