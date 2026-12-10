@@ -88,3 +88,17 @@ def training_profile_args(
         for value in profiles[selected].get("extra_args", [])
     ]
     return tuple(common + profile_args)
+
+
+def training_profile_script(
+    config: dict,
+    profile: str | None = None,
+) -> str:
+    training = config.get("training", {})
+    selected = profile or str(training.get("default_profile", "") or "")
+    profiles = training.get("profiles", {})
+    if not selected:
+        return "train_network.py"
+    if selected not in profiles:
+        raise ConfigError(f"Unknown training profile: {selected}")
+    return str(profiles[selected].get("script", "train_network.py"))
