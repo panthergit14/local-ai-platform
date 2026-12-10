@@ -32,11 +32,16 @@ semantic_filter:
   model_name: ViT-B-32
   pretrained: laion2b_s34b_b79k
   device: auto
+  batch_size: 32
+  enable_tf32: true
+  cudnn_benchmark: true
   threshold: 0.60
 
 tagger:
   provider: wd
   model_repo: SmilingWolf/wd-eva02-large-tagger-v3
+  device: auto
+  batch_size: 16
   general_threshold: 0.35
   character_threshold: 0.85
 
@@ -44,6 +49,8 @@ captioner:
   provider: transformers
   model: Salesforce/blip-image-captioning-base
   device: null
+  batch_size: 8
+  dtype: bfloat16
 
 writer:
   provider: ollama
@@ -82,3 +89,10 @@ training:
   provider: sd-scripts
   python: python
   mixed_precision: bf16
+  extra_args:
+    - --sdpa
+    - --cache_latents
+    - --cache_latents_to_disk
+    - --persistent_data_loader_workers
+    - --max_data_loader_n_workers
+    - "4"
