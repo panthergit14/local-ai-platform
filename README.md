@@ -726,7 +726,7 @@ network_alpha         32
 optimizer             AdamW8bit
 learning_rate         1e-4
 unet_lr               1e-4
-text_encoder_lr       5e-6
+text_encoder_lr1/2    5e-6 / 5e-6
 scheduler             cosine
 warmup                500 steps
 epochs                1
@@ -738,9 +738,14 @@ latent cache          disk
 
 実行:
 
+このprofileは **SDXL系ベースモデル** を対象にし、`sdxl_train_network.py` を使用します。
+
 ~~~powershell
-.\.venv\Scripts\local-ai.exe train training\configs\curated_danbooru_2026.toml --base-model "C:\path\to\base_model.safetensors" --name anime_domain_v1
+.\.venv\Scripts\local-ai.exe train training\configs\curated_danbooru_2026.toml --base-model "C:\path\to\sdxl_base_or_anime_checkpoint.safetensors" --name anime_domain_v1 --profile anime_domain_4060ti_16gb
 ~~~
+
+GUIでは **Training** タブの `Training profile` から
+`anime_domain_4060ti_16gb` を選択します。
 
 GPU使用状況は別PowerShellで確認できます。
 
@@ -761,6 +766,10 @@ nvidia-smi -l 1
 ~~~
 
 比率を強めたいdatasetだけ `num_repeats` を増やします。
+
+Training Profileは共通のGPU/CPU高速化設定と用途別ハイパーパラメータを分離します。
+`standard_lora` はSD1.x/2.x向け `train_network.py`、
+`anime_domain_4060ti_16gb` はSDXL向け `sdxl_train_network.py` を使います。
 
 ## LoRA training
 
