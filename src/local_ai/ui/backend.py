@@ -1200,11 +1200,15 @@ class GuiBackend:
         )
         return str(service.reject(Path(image_path), caption))
 
+    def training_profiles(self) -> list[str]:
+        return training_profile_names(self.config)
+
     def train(
         self,
         dataset_config: str,
         base_model: str,
         output_name: str,
+        profile: str | None = None,
     ) -> str:
         trainer = SdScriptsAdapter(
             Path(self.config["paths"]["sd_scripts"]),
@@ -1223,10 +1227,7 @@ class GuiBackend:
             mixed_precision=str(
                 self.config["training"].get("mixed_precision", "bf16")
             ),
-            extra_args=tuple(
-                str(value)
-                for value in self.config["training"].get("extra_args", [])
-            ),
+            extra_args=training_profile_args(self.config, profile),
         )
         run_id, exit_code = service.run_tracked(request)
         return f"run_id={run_id}, exit_code={exit_code}"
