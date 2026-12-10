@@ -184,3 +184,58 @@ export中は以下を表示する。
 ```
 
 captionにはdatasetの `prompt` を使用する。
+
+
+## 8. Large Domain LoRA Profile
+
+数十万枚以上のアニメ系datasetでは、character LoRAとは分けてdomain LoRA profileとして扱う。
+
+RTX 4060 Ti 16GB基準の初期profile:
+
+- resolution: 1024
+- batch_size: 1
+- enable_bucket: true
+- num_repeats: 1
+- network_dim: 64
+- network_alpha: 32
+- optimizer: AdamW8bit
+- learning_rate: 1e-4
+- unet_lr: 1e-4
+- text_encoder_lr: 5e-6
+- lr_scheduler: cosine
+- lr_warmup_steps: 500
+- max_train_epochs: 1
+- gradient_checkpointing: enabled
+- bf16 mixed precision
+- SDPA
+- latent cache to disk
+- persistent data loader workers
+
+text encoderは完全停止せず、低lrで維持する。
+大量datasetではrepeatsを増やさず、まず1 epoch相当で品質確認する。
+
+### 8.1 Extensibility
+
+追加datasetは同じTOMLへsubsetとして追加する。
+
+各subsetは:
+
+- image_dir
+- num_repeats
+- optional caption_prefix
+- optional token warmup / dropout policy
+
+を個別に持てる。
+
+dataset追加時は既存画像を混ぜ直すのではなく、新しいsubsetを追加し、比率はnum_repeatsで調整する。
+
+### 8.2 Precision / speed policy
+
+品質優先のため以下をdefaultにしない:
+
+- fp8 base
+- full_bf16
+- aggressive quantization
+- text encoder cache
+
+text encoder cacheはText Encoder LoRAを学習しない場合のみopt-inとする。
