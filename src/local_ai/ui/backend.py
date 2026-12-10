@@ -87,6 +87,9 @@ class GuiBackend:
                 model_name=str(cfg.get("model_name", "ViT-B-32")),
                 pretrained=str(cfg.get("pretrained", "laion2b_s34b_b79k")),
                 device=str(cfg.get("device", "auto")),
+                batch_size=int(cfg.get("batch_size", 32)),
+                enable_tf32=bool(cfg.get("enable_tf32", True)),
+                cudnn_benchmark=bool(cfg.get("cudnn_benchmark", True)),
             )
         return self._clip
 
@@ -102,6 +105,8 @@ class GuiBackend:
                 ),
                 general_threshold=float(cfg.get("general_threshold", 0.35)),
                 character_threshold=float(cfg.get("character_threshold", 0.85)),
+                device=str(cfg.get("device", "auto")),
+                batch_size=int(cfg.get("batch_size", 16)),
             )
         return self._tagger
 
@@ -1217,6 +1222,10 @@ class GuiBackend:
             base_model=base_model or None,
             mixed_precision=str(
                 self.config["training"].get("mixed_precision", "bf16")
+            ),
+            extra_args=tuple(
+                str(value)
+                for value in self.config["training"].get("extra_args", [])
             ),
         )
         run_id, exit_code = service.run_tracked(request)
