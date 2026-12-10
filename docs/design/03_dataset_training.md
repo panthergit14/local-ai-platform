@@ -192,6 +192,8 @@ captionにはdatasetの `prompt` を使用する。
 
 RTX 4060 Ti 16GB基準の初期profile:
 
+- target: SDXL
+- trainer: sdxl_train_network.py
 - resolution: 1024
 - batch_size: 1
 - enable_bucket: true
@@ -201,7 +203,8 @@ RTX 4060 Ti 16GB基準の初期profile:
 - optimizer: AdamW8bit
 - learning_rate: 1e-4
 - unet_lr: 1e-4
-- text_encoder_lr: 5e-6
+- text_encoder_lr1: 5e-6
+- text_encoder_lr2: 5e-6
 - lr_scheduler: cosine
 - lr_warmup_steps: 500
 - max_train_epochs: 1
@@ -239,3 +242,27 @@ dataset追加時は既存画像を混ぜ直すのではなく、新しいsubset�
 - text encoder cache
 
 text encoder cacheはText Encoder LoRAを学習しない場合のみopt-inとする。
+
+
+## 9. Training Profile Separation
+
+共通高速化と用途別profileを分離する。
+
+共通:
+
+- mixed precision
+- SDPA
+- latent cache
+- DataLoader worker policy
+- accelerate launcher
+
+profile:
+
+- trainer script
+- network rank / alpha
+- optimizer
+- learning rate
+- scheduler
+- epochs
+
+これにより、SD1.x/2.x character LoRAとSDXL domain LoRAへ同じ学習条件を誤適用しない。
